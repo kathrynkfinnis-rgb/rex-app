@@ -111,11 +111,17 @@ struct AppleMapView: UIViewRepresentable {
         // on a city with a thousand pins means whole streets of them vanish.
         //
         // Clustering is the fix, and the better behaviour anyway: colliding
-        // pins now become one bubble with a count, so nothing is ever hidden
-        // — it's either a pin or a number you can tap into.
+        // pins become one bubble with a count, so nothing is ever hidden —
+        // it's either a pin or a number you can tap into.
+        //
+        // Nov 29 — the bubbles are ours now, not MapKit's. See
+        // RexMapClustering for why, and Coordinator.recluster for how they
+        // get onto the map. Registered under our own identifier because
+        // MKMapViewDefaultClusterAnnotationViewReuseIdentifier only ever
+        // serves annotations MapKit clustered itself.
         mapView.register(
             RexClusterAnnotationView.self,
-            forAnnotationViewWithReuseIdentifier: MKMapViewDefaultClusterAnnotationViewReuseIdentifier
+            forAnnotationViewWithReuseIdentifier: Coordinator.clusterReuseId
         )
 
         // Oct 1 — "when we click on the map make it more zoomed in to our
@@ -169,12 +175,15 @@ struct AppleMapView: UIViewRepresentable {
         let ids = places.map(\.id).joined(separator: ",") + "|"
             + unvisitedBranches.map(\.id).joined(separator: ",") + "|" + (highlightGenre ?? "")
         if context.coordinator.renderedIds != ids {
-            mapView.removeAnnotations(mapView.annotations.filter { $0 is RexPlaceAnnotation })
             context.coordinator.markersById.removeAll()
-            var annotations: [RexPlaceAnnotation] = []
+            // Nov 29 — the places are held rather than added. These are the
+            // input to clustering now; what actually goes on the map is one
+            // annotation per group, rebuilt whenever the zoom changes. See
+            // Coordinator.recluster.
+            var clusterable: [RexPlaceAnnotation] = []
             for place in places {
                 guard let lat = place.lat, let lng = place.lng else { continue }
-                annotations.append(RexPlaceAnnotation(
+                clusterable.append(RexPlaceAnnotation(
                     id: place.id,
                     title: place.title,
                     subtitle: place.recommenderSummary,
@@ -184,9 +193,16 @@ struct AppleMapView: UIViewRepresentable {
                 ))
                 context.coordinator.markersById[place.id] = place
             }
+
+            // Branches nobody has been to never cluster, and never did: the
+            // old code returned them from viewFor without setting a
+            // clusteringIdentifier. They are a note on the map rather than a
+            // recommendation, so three of them should not add up to a bubble
+            // saying "3" as though somebody had been to all three.
+            var ghosts: [RexPlaceAnnotation] = []
             for branch in unvisitedBranches {
                 guard let lat = branch.lat, let lng = branch.lng else { continue }
-                annotations.append(RexPlaceAnnotation(
+                ghosts.append(RexPlaceAnnotation(
                     id: branch.id,
                     title: branch.title,
                     subtitle: "Nobody's been to this one",
@@ -197,7 +213,10 @@ struct AppleMapView: UIViewRepresentable {
                 ))
                 context.coordinator.markersById[branch.id] = branch
             }
-            mapView.addAnnotations(annotations)
+
+            context.coordinator.setSource(
+                clusterable: clusterable, ghosts: ghosts, on: mapView
+            )
             context.coordinator.renderedIds = ids
         }
 
@@ -281,6 +300,13 @@ struct AppleMapView: UIViewRepresentable {
             // when somebody picks a place fast, would snap them back.
             context.coordinator.didCenter = true
         }
+
+        // Last of all, and cheap: returns immediately unless the zoom has
+        // moved. Here because setSource runs during the first updateUIView,
+        // when the map may not have been laid out yet and its width is still
+        // zero — there is no radius to group at, so nothing is drawn. Every
+        // later pass picks it up, with or without a region change to ride on.
+        context.coordinator.recluster(mapView)
     }
 
     /// Events get the gold accent; everything else forest green, matching the
@@ -301,6 +327,7 @@ struct AppleMapView: UIViewRepresentable {
 
     final class Coordinator: NSObject, MKMapViewDelegate {
         static let pinReuseId = "rex.place"
+        static let clusterReuseId = "rex.cluster"
 
         var parent: AppleMapView
         var markersById: [String: MapPlace] = [:]
@@ -312,35 +339,105 @@ struct AppleMapView: UIViewRepresentable {
         /// Whether the map is currently close enough in to draw icons.
         var showGlyphs = true
 
+        // MARK: - Clustering
+        //
+        // Nov 29 — see RexMapClustering. The short version: MapKit's own
+        // clustering is a collision test re-run at MapKit's own zoom steps,
+        // which is why four rounds of shrinking the collision box never
+        // produced "pins that split when you zoom". These three hold the
+        // input, the last radius we grouped at, and what is currently drawn.
+
+        /// Every pin that can be grouped, whether or not it is on screen.
+        /// Clustering runs over all of them so that panning never changes the
+        /// answer.
+        private var clusterableSource: [RexPlaceAnnotation] = []
+        /// Branches nobody has been to, which never group and so go straight
+        /// onto the map once.
+        private var ghostSource: [RexPlaceAnnotation] = []
+        /// The radius the current grouping was computed at, in projected
+        /// units, so a pan — which does not change it — costs nothing.
+        private var lastRadius: Double = 0
+        /// What is on the map now, by Group.key, so each pass can leave
+        /// untouched pins alone instead of removing and re-adding them.
+        private var drawn: [String: MKAnnotation] = [:]
+
+        func setSource(
+            clusterable: [RexPlaceAnnotation],
+            ghosts: [RexPlaceAnnotation],
+            on mapView: MKMapView
+        ) {
+            mapView.removeAnnotations(mapView.annotations.filter {
+                $0 is RexPlaceAnnotation || $0 is RexClusterAnnotation
+            })
+            drawn.removeAll()
+            lastRadius = 0
+            clusterableSource = clusterable
+            ghostSource = ghosts
+            mapView.addAnnotations(ghosts)
+            recluster(mapView, force: true)
+        }
+
+        /// Regroup if the zoom has moved enough to change the answer.
+        ///
+        /// The threshold is proportional rather than absolute: 3% of the
+        /// current radius, so this fires a steady handful of times through a
+        /// pinch at any scale and never at all while panning. Grouping a
+        /// thousand pins is a few thousand dictionary operations, so running
+        /// it that often is cheaper than the diff it produces.
+        func recluster(_ mapView: MKMapView, force: Bool = false) {
+            let radius = RexMapClustering.radiusInMapPoints(for: mapView)
+            guard radius > 0 else { return }
+            if !force, lastRadius > 0, abs(radius - lastRadius) / lastRadius < 0.03 { return }
+            lastRadius = radius
+
+            let groups = RexMapClustering.groups(
+                for: clusterableSource, radiusMapPoints: radius
+            )
+
+            var next: [String: MKAnnotation] = [:]
+            next.reserveCapacity(groups.count)
+            var toAdd: [MKAnnotation] = []
+            for group in groups {
+                let key = group.key
+                if let existing = drawn[key] {
+                    // Same pins, same grouping — leave it exactly where it is.
+                    // Re-adding would flicker, and would drop the selection if
+                    // the sheet for one of these is open.
+                    next[key] = existing
+                    continue
+                }
+                let annotation: MKAnnotation = group.members.count == 1
+                    ? group.members[0]
+                    : RexClusterAnnotation(group: group)
+                next[key] = annotation
+                toAdd.append(annotation)
+            }
+
+            let stale = drawn.filter { next[$0.key] == nil }.map(\.value)
+            if !stale.isEmpty { mapView.removeAnnotations(stale) }
+            if !toAdd.isEmpty { mapView.addAnnotations(toAdd) }
+            drawn = next
+        }
+
         static let ghostReuseId = "rex.ghost"
         private static var ghostCache: [UIColor: UIImage] = [:]
+
+        /// Nov 29 — `pinCollisionSize` lived here, and is gone.
+        ///
+        /// It was how much room a pin claimed when MapKit worked out what
+        /// overlapped, and therefore the only dial on how soon pins came
+        /// apart: 40 by default, 26 on 8 October, 18 on the 12th, 12 on 7
+        /// November, and still "doesn't split pins soon enough" on the 18th.
+        /// Nothing about the pin's size decides grouping any more —
+        /// RexMapClustering.radiusPoints does, it is a plain distance between
+        /// two pins on screen, and turning it does exactly one thing.
+        ///
+        /// The tap target survives it, in RexPlaceAnnotationView: a finger
+        /// still gets 44 points whatever the balloon measures.
 
         /// A dashed ring in the chain's colour, on nothing. Small on purpose:
         /// it should read as a note on the map rather than compete with the
         /// pins for places somebody has actually been to.
-        /// How much room a pin claims when MapKit works out what overlaps.
-        /// Smaller means things separate at a lower zoom; too small and pins
-        /// genuinely on top of each other stop merging and print over one
-        /// another, which is the problem clustering exists to solve.
-        ///
-        /// The balloon's own width is about 40. 26 on 8 October, 18 on the
-        /// 12th, 12 now — "they bunch too early", 7 November, which is the
-        /// third time this has been the answer to "the map is too zoomed in".
-        ///
-        /// What never stopped it going lower is the tap target: the frame
-        /// used to be both, and RexPlaceAnnotationView separated them, so a
-        /// finger gets its 44pt whatever this says. What does stop it is
-        /// honesty — at some point two balloons genuinely on top of each
-        /// other stop merging and print over one another, which is the thing
-        /// clustering exists to prevent.
-        ///
-        /// 12 is a little under a third of the balloon, so two pins split
-        /// about a full zoom step sooner than at 18 and nearly three sooner
-        /// than an untouched marker. Below this the overlap starts to look
-        /// like a bug rather than a dense map; inseparableMetres is what
-        /// catches the genuinely-same-point case underneath it.
-        static let pinCollisionSize: CGFloat = 12
-
         static func ghostImage(tint: UIColor) -> UIImage {
             if let cached = ghostCache[tint] { return cached }
             let size = CGSize(width: 18, height: 18)
@@ -362,6 +459,11 @@ struct AppleMapView: UIViewRepresentable {
         init(_ parent: AppleMapView) { self.parent = parent }
 
         func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
+            if annotation is RexClusterAnnotation {
+                return mapView.dequeueReusableAnnotationView(
+                    withIdentifier: Self.clusterReuseId, for: annotation
+                )
+            }
             guard let place = annotation as? RexPlaceAnnotation else { return nil }
 
             // Oct 5 — "a branch nobody's been to should read as 'here, but
@@ -397,21 +499,6 @@ struct AppleMapView: UIViewRepresentable {
             view?.glyphImage = showGlyphs
                 ? UIImage(systemName: place.symbol)
                 : nil
-            // Oct 8 — "can we change distances for expansion? You have to zoom
-            // in too much to separate a 2."
-            //
-            // MapKit decides what collides, and so what clusters, from the
-            // annotation view's own frame. A marker balloon is about 40pt
-            // across, so two pins merge whenever they are within roughly that
-            // on screen — which at street level is most of a block, and is why
-            // Londis and Scotch Meats sat under one bubble while plainly being
-            // two different shops.
-            //
-            // Shrinking the collision box separates them sooner. The balloon
-            // still draws at its own size; only what MapKit measures for
-            // collision changes, so the map looks the same and simply gives up
-            // hiding things earlier. See pinCollisionSize for where it sits.
-            view?.frame.size = CGSize(width: Self.pinCollisionSize, height: Self.pinCollisionSize)
             // The callout is Rex's own sheet, not MapKit's bubble — selecting
             // is what opens it, so the built-in callout would be a second,
             // worse version of the same thing.
@@ -422,9 +509,18 @@ struct AppleMapView: UIViewRepresentable {
             // name at the top. The title stays set for VoiceOver.
             view?.titleVisibility = .hidden
             view?.subtitleVisibility = .hidden
-            // Everything clusters together: a café hidden behind a pub helps
-            // nobody, and one bubble saying "7" is honest about what's there.
-            view?.clusteringIdentifier = "rex"
+            // Nov 29 — no clusteringIdentifier any more. Grouping happens in
+            // RexMapClustering before anything reaches the map, so by the time
+            // MapKit sees this annotation the decision has been made and there
+            // is nothing left for it to merge.
+            //
+            // .required matters more than it used to. MapKit declutters even
+            // when it is not clustering — where annotation views collide it
+            // picks one and silently drops the rest, which is the original
+            // "I can't see Yikou" bug. Required means it draws every pin we
+            // hand it and lets two neighbours overlap, which is now correct:
+            // if two pins are close enough to overlap and we did not group
+            // them, that is because the radius says they should read as two.
             view?.displayPriority = .required
             view?.collisionMode = .circle
             return view
@@ -436,22 +532,10 @@ struct AppleMapView: UIViewRepresentable {
         /// of the zoom and the bubble would never open.
         static let inseparableMetres: CLLocationDistance = 25
 
-        /// How far apart the furthest two members of a cluster are.
-        private func spread(of members: [MKAnnotation]) -> CLLocationDistance {
-            guard let first = members.first else { return 0 }
-            var worst: CLLocationDistance = 0
-            let origin = CLLocation(latitude: first.coordinate.latitude, longitude: first.coordinate.longitude)
-            for member in members.dropFirst() {
-                let point = CLLocation(latitude: member.coordinate.latitude, longitude: member.coordinate.longitude)
-                worst = max(worst, origin.distance(from: point))
-            }
-            return worst
-        }
-
         func mapView(_ mapView: MKMapView, didSelect view: MKAnnotationView) {
             // Tapping a cluster zooms into it rather than picking one of its
             // pins arbitrarily — the whole point is that nothing is hidden.
-            if let cluster = view.annotation as? MKClusterAnnotation {
+            if let cluster = view.annotation as? RexClusterAnnotation {
                 mapView.deselectAnnotation(cluster, animated: false)
 
                 // Oct 14 — "these pins are not separating. Still have to zoom
@@ -468,10 +552,8 @@ struct AppleMapView: UIViewRepresentable {
                 // Zooming into a zero-width rect takes the map to its limit and
                 // leaves the bubble exactly where it was, which is what she has
                 // been doing over and over. This opens the list instead.
-                let members = cluster.memberAnnotations.compactMap { member -> MapPlace? in
-                    (member as? RexPlaceAnnotation).flatMap { markersById[$0.id] }
-                }
-                if spread(of: cluster.memberAnnotations) < Self.inseparableMetres, members.count > 1 {
+                let members = cluster.members.compactMap { markersById[$0.id] }
+                if cluster.spreadMetres < Self.inseparableMetres, members.count > 1 {
                     parent.onSelectMany(members)
                     return
                 }
@@ -492,7 +574,7 @@ struct AppleMapView: UIViewRepresentable {
                 // gets a sensible frame, and never return a span wider than the
                 // current one: a tap on a cluster means "closer", always.
                 var rect = MKMapRect.null
-                for member in cluster.memberAnnotations {
+                for member in cluster.members {
                     let point = MKMapPoint(member.coordinate)
                     rect = rect.union(MKMapRect(x: point.x, y: point.y, width: 0, height: 0))
                 }
@@ -527,6 +609,12 @@ struct AppleMapView: UIViewRepresentable {
         /// someone pinches.
         func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
             reportRegion(mapView)
+            // Nov 29 — regrouping rides the pinch rather than waiting for it
+            // to end, which is most of what "split sooner" turns out to mean:
+            // pins come apart under your fingers instead of after you let go.
+            // recluster returns immediately unless the zoom has actually
+            // moved, so panning pays nothing for being on this path.
+            recluster(mapView)
             let span = mapView.region.span.latitudeDelta * 111_000
             let shouldShow = span <= AppleMapView.glyphSpanMeters
             guard shouldShow != showGlyphs else { return }
@@ -623,9 +711,13 @@ final class RexPlaceAnnotationView: MKMarkerAnnotationView {
 /// the honest alternative to hiding: tap it and it opens out.
 final class RexClusterAnnotationView: MKAnnotationView {
     /// How much room the bubble claims when MapKit works out what overlaps.
-    /// Kept just above the pins' own box so a cluster never outlives the pins
-    /// inside it — so this moves whenever pinCollisionSize does. 13 against
-    /// a pin's 12, as of 7 November.
+    ///
+    /// Nov 29 — this no longer has anything to do with grouping, which
+    /// RexMapClustering settles before an annotation ever reaches the map. It
+    /// is now only what it says: a small box, so that two bubbles close
+    /// together both draw instead of MapKit decluttering one of them away.
+    /// It used to be kept in step with the pins' `pinCollisionSize`, which is
+    /// gone.
     static let collisionSize: CGFloat = 13
     /// What the bubble actually looks like. Deliberately bigger than the
     /// collision box — see `bubble`.
@@ -679,8 +771,8 @@ final class RexClusterAnnotationView: MKAnnotationView {
 
     override func prepareForDisplay() {
         super.prepareForDisplay()
-        guard let cluster = annotation as? MKClusterAnnotation else { return }
-        let count = cluster.memberAnnotations.count
+        guard let cluster = annotation as? RexClusterAnnotation else { return }
+        let count = cluster.members.count
 
         bubble.image = UIGraphicsImageRenderer(size: CGSize(width: 36, height: 36)).image { _ in
             UIColor(RexColor.primary).setFill()

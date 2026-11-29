@@ -80,6 +80,7 @@
 		FEED09C10000000000000000 /* TalkToRexView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED09C00000000000000000 /* TalkToRexView.swift */; };
 		FEED09B10000000000000000 /* AskRex.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED09B00000000000000000 /* AskRex.swift */; };
 		FEED09A10000000000000000 /* RexMapSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED09A00000000000000000 /* RexMapSnapshot.swift */; };
+		FEED19510000000000000000 /* RexMapClustering.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED19500000000000000000 /* RexMapClustering.swift */; };
 		FEED059B0000000000000000 /* FriendTagPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED059A0000000000000000 /* FriendTagPickerView.swift */; };
 		FEED060B0000000000000000 /* NotificationPreferencesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED060A0000000000000000 /* NotificationPreferencesView.swift */; };
 		FEED062B0000000000000000 /* LegalContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED062A0000000000000000 /* LegalContentView.swift */; };
@@ -206,6 +207,7 @@
 		FEED09C00000000000000000 /* TalkToRexView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TalkToRexView.swift; sourceTree = "<group>"; };
 		FEED09B00000000000000000 /* AskRex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AskRex.swift; sourceTree = "<group>"; };
 		FEED09A00000000000000000 /* RexMapSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RexMapSnapshot.swift; sourceTree = "<group>"; };
+		FEED19500000000000000000 /* RexMapClustering.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RexMapClustering.swift; sourceTree = "<group>"; };
 		FEED059A0000000000000000 /* FriendTagPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FriendTagPickerView.swift; sourceTree = "<group>"; };
 		FEED060A0000000000000000 /* NotificationPreferencesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationPreferencesView.swift; sourceTree = "<group>"; };
 		FEED061A0000000000000000 /* RexPushNotifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RexPushNotifications.swift; sourceTree = "<group>"; };
@@ -370,6 +372,7 @@
 				FEED09C00000000000000000 /* TalkToRexView.swift */,
 				FEED09B00000000000000000 /* AskRex.swift */,
 				FEED09A00000000000000000 /* RexMapSnapshot.swift */,
+				FEED19500000000000000000 /* RexMapClustering.swift */,
 				FEED059A0000000000000000 /* FriendTagPickerView.swift */,
 				FEED060A0000000000000000 /* NotificationPreferencesView.swift */,
 				FEED061A0000000000000000 /* RexPushNotifications.swift */,
@@ -568,6 +571,7 @@
 				FEED09C10000000000000000 /* TalkToRexView.swift in Sources */,
 				FEED09B10000000000000000 /* AskRex.swift in Sources */,
 				FEED09A10000000000000000 /* RexMapSnapshot.swift in Sources */,
+				FEED19510000000000000000 /* RexMapClustering.swift in Sources */,
 				FEED059B0000000000000000 /* FriendTagPickerView.swift in Sources */,
 				FEED060B0000000000000000 /* NotificationPreferencesView.swift in Sources */,
 				FEED061B0000000000000000 /* RexPushNotifications.swift in Sources */,
