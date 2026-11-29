@@ -96,6 +96,7 @@ import SwiftUI
 /// Reached only with `-RexCardHarness 1` on the launch arguments, and only in
 /// a DEBUG build. Delete once the card layout has a settled home.
 struct CardLayoutHarness: View {
+
     private static let json = """
     {
       "id": "harness-1",
@@ -467,14 +468,16 @@ struct CardLayoutHarness: View {
                     // fallback and the map tab never appears at all.
                     RecommendationCardView(
                         rec: rec, rexCount: 3, isOnMyList: false, wanters: [],
-                        onViewOnMap: { _ in }
+                        onViewOnMap: { _ in },
+                        presetLikes: 2
                     )
                     if let book {
                         // A book is the other half of the rule: stock art, so
                         // it keeps its thumbnail and gets no hero.
                         RecommendationCardView(
                             rec: book, rexCount: 1, isOnMyList: false, wanters: [],
-                            onBookAuthorTap: { _ in }
+                            onBookAuthorTap: { _ in },
+                            presetLikes: 1
                         )
                     }
                     if let tv {

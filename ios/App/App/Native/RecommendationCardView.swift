@@ -63,6 +63,9 @@ struct RecommendationCardView: View {
     /// How many answers a blast has, when the caller already knows — the
     /// layout harness, which has no session to count with.
     var presetBlastResponses: Int? = nil
+    /// A like count for the harness, so the clickable number can be looked
+    /// at without a session. Nothing on the feed passes it.
+    var presetLikes: Int? = nil
 
     /// Nov 28 — "allow users to click on the thumbnail to enlarge it."
     ///
@@ -593,14 +596,27 @@ struct RecommendationCardView: View {
                 // pill under the heading, where the deck puts it, so this row
                 // holds a name and four icons and nothing else.
                 HStack(spacing: RexSpacing.sm) {
-                    authorRow
-                    Spacer(minLength: RexSpacing.sm)
                     // Blasts are questions, not Rex — no like/save row.
-                    if !rec.isBlast {
-                        RexCardActions(rec: rec, rexCount: rexCount, onCommentTap: onCommentTap)
+                    let actions = Group {
+                        if !rec.isBlast {
+                            RexCardActions(
+                                rec: rec,
+                                rexCount: rexCount,
+                                onCommentTap: onCommentTap,
+                                presetLikeCount: presetLikes
+                            )
                             .fixedSize(horizontal: true, vertical: false)
                             .layoutPriority(1)
+                        }
                     }
+                    // Nov 29 — "can we remove the 'liked by…' but make the
+                    // number clickable so you can see it?" So this row is a
+                    // name and four icons again, and the sentence that was
+                    // squeezing the name out of existence is gone with the
+                    // problem it caused.
+                    authorRow
+                    Spacer(minLength: RexSpacing.sm)
+                    actions
                 }
                 .padding(.horizontal, RexSpacing.cardPadding)
                 .padding(.vertical, RexSpacing.md)
@@ -931,23 +947,32 @@ struct RecommendationCardView: View {
             stanceLabel(icon: "megaphone", text: "Asking")
         } else if rec.isWant {
             stanceLabel(icon: "bookmark", text: "Wants to try")
-        } else if rec.rating > 0 {
+        } else {
             // Nov 29 — "Phoebe had rated this 100 so why is it just heart?"
             //
             // Because the rating badge used to ride on the thumbnail and came
             // off with it on the 28th, and nothing took its place. A heart
             // says the poster liked it; 💯 Obsessed says how much, which is
-            // the whole point of rating something. The heart is still what a
-            // Rex with no rating shows — plenty are posted unrated, and a
-            // blank corner would read as a card that failed to load.
-            // Not compact: the emoji alone is a rebus, and the strip has the
-            // room — "💯 Obsessed" is what the item page says, so the card
-            // and the page now agree.
-            RexRatingBadge(raw: rec.rating)
-        } else {
-            Image(systemName: "heart.fill")
-                .font(.system(size: 13))
-                .foregroundStyle(RexColor.destructive)
+            // the whole point of rating something.
+            //
+            // Nov 29, later — "unrated should not have an icon at all." The
+            // heart was the fallback for rating 0, and that was the wrong
+            // reading of what a 0 is: you cannot post a Rex without a rating
+            // (AddRexView's canPost is `rating > 0`), so a 0 is never a Rex
+            // somebody chose not to score. It is a trip stop or a list item,
+            // which the schema has allowed to be unrated since 15 August, and
+            // a heart on one of those claims an opinion nobody gave.
+            //
+            // RexRatingBadge already draws nothing below 1, so this is the
+            // whole fix: ask it, and let it stay silent.
+            //
+            // Compact — the emoji alone. It went up as "💯 Obsessed" to
+            // match the item page, and the word is the wrong trade on a feed
+            // card: the strip's left-hand end already carries the category in
+            // words, and a second word on the right turns a coloured bar into
+            // a sentence. The emoji reads at a glance and the page still
+            // spells it out when you get there.
+            RexRatingBadge(raw: rec.rating, compact: true)
         }
     }
 

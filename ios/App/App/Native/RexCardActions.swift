@@ -27,8 +27,21 @@ struct RexCardActions: View {
     /// both a real target and something you can read at a glance. Empty for a
     /// want, whose likes live in their own table and carry no names yet, and
     /// for anyone whose profile is hidden — then the row stays as it was.
-    @State private var likerNames: [String] = []
+    /// Nov 29 — "can we remove the 'liked by…' but make the number clickable
+    /// so you can see it?"
+    ///
+    /// So the sentence is gone and the count does its job instead. That is
+    /// what 18 October actually asked for — "hard to press on the number to
+    /// see who's liked it" — and the line was the answer to it only because
+    /// the number was inside the heart's own button, where pressing it liked
+    /// the post rather than telling you who had. Splitting the two is the
+    /// smaller fix and costs the footer no width at all.
     @State private var showingLikers = false
+    /// A like count without a session to fetch one with — the layout
+    /// harness. Nothing else passes it.
+    var presetLikeCount: Int? = nil
+
+    private var likes: Int { presetLikeCount ?? likeCount }
     @State private var wanted = false
     @State private var commentCount = 0
     @State private var busy = false
@@ -78,15 +91,10 @@ struct RexCardActions: View {
         // which is what actually truncated first since Text compresses
         // before a Button's intrinsic icon size does.
         // Nov 29 — "icons should be aligned to the right of the card, and
-        // slightly closer together."
+        // slightly closer together." The row is only the icons now, so it is
+        // as wide as four icons and no wider, and the footer's Spacer puts it
+        // against the card's right edge.
         //
-        // They were neither, and for one reason: the "Liked by…" line below
-        // was pinned to maxWidth .infinity, so this block was as wide as that
-        // sentence and the icon row sat at its LEFT edge — a row of icons
-        // floating in from the right margin with a line of text sticking out
-        // past them underneath. Trailing alignment hangs both off the card's
-        // right edge, where the deck has them.
-        VStack(alignment: .trailing, spacing: RexSpacing.xs) {
         // .sm rather than .md: "slightly closer together". Each icon still
         // carries 6pt of padding either side, so the gap between two targets
         // is 20pt, not 8.
@@ -117,10 +125,40 @@ struct RexCardActions: View {
                     // and a liked heart isn't one of those.
                     icon: liked ? "heart.fill" : "heart",
                     tint: liked ? RexColor.destructive : RexColor.mutedForeground,
-                    count: likeCount,
+                    // No count inside the heart: it is its own button now,
+                    // immediately to the right, so the glyph likes and the
+                    // number shows you who did.
+                    count: 0,
                     label: liked ? "Unlike" : "Like"
                 ) {
                     Task { await toggleLike() }
+                }
+
+                if likes > 0 {
+                    Button {
+                        // A want's likes live in want_likes and carry no
+                        // names, and LikersSheetView reads recommendation_
+                        // likes — so on a want the number is a number and
+                        // nothing opens. Better than a sheet that is always
+                        // empty.
+                        if !rec.isWant { showingLikers = true }
+                    } label: {
+                        Text("\(likes)")
+                            .font(RexFont.text(11))
+                            .foregroundStyle(RexColor.mutedForeground)
+                            .fixedSize()
+                            // Tall rather than wide, same bargain the icons
+                            // strike: 44 tall is free, 44 wide is not
+                            // available in this row at any price.
+                            .frame(minHeight: 44)
+                            .padding(.trailing, 4)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(rec.isWant)
+                    .accessibilityLabel(rec.isWant
+                                        ? "\(likes) likes"
+                                        : "See who liked this")
                 }
 
                 // Comments live on the detail screen. #130 — this used to rely
@@ -193,36 +231,10 @@ struct RexCardActions: View {
                 .accessibilityLabel("Share with friends")
             }
         }
-        if !likerNames.isEmpty {
-            Button { showingLikers = true } label: {
-                Text(likedByLine)
-                    .font(RexFont.text(12))
-                    .foregroundStyle(RexColor.mutedForeground)
-                    .lineLimit(1)
-                    // Nov 29 — no maxWidth. It used to claim the full width
-                    // and sit at the left of it, which is what pushed the
-                    // icon row off the card's right edge; see the VStack
-                    // above. It takes its own width now and the trailing
-                    // alignment puts it under the icons it belongs to.
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("See who liked this")
-        }
-        }
         .sheet(isPresented: $showingLikers) {
             LikersSheetView(recommendationId: rec.id)
         }
         .task { await loadState() }
-    }
-
-    /// "Liked by Phoebe", "Liked by Phoebe and 3 others". Your own like is
-    /// never the name — the filled heart beside it already says that.
-    private var likedByLine: String {
-        guard let first = likerNames.first else { return "" }
-        let others = likeCount - 1
-        if others <= 0 { return "Liked by \(first)" }
-        return "Liked by \(first) and \(others) \(others == 1 ? "other" : "others")"
     }
 
     /// `label` doubles as the accessibility label and, when the action is on,
@@ -318,7 +330,6 @@ struct RexCardActions: View {
         if let entry = try? await RexAPI.shared.fetchLikeState(recommendationIds: [rec.id])[rec.id] {
             likeCount = entry.count
             liked = entry.likedByMe
-            likerNames = entry.names
         }
         commentCount = (try? await RexAPI.shared.fetchCommentCounts(recommendationIds: [rec.id])[rec.id]) ?? 0
     }
