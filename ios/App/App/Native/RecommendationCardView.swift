@@ -50,6 +50,16 @@ struct RecommendationCardView: View {
     /// inside the coloured frame and below the white inset, which is the one
     /// place only this view can put it.
     var stackFooter: AnyView? = nil
+    /// Nov 29 — a stop or a list item opens the thing itself, not the trip
+    /// it happens to sit on. Without this a tap anywhere in the strip fell
+    /// through to the card and opened the trip, which is the one page you
+    /// were already looking at the contents of.
+    var onOpenItem: ((String) -> Void)? = nil
+    /// The trip's stops or the list's items, when the caller already has
+    /// them. Only the layout harness does; on the feed they are fetched (and
+    /// cached) by `loadChildren` below. It exists so the two cards that are
+    /// made of other cards can be rendered without a signed-in session.
+    var presetChildren: [FeedRecommendation]? = nil
 
     /// Nov 28 — "allow users to click on the thumbnail to enlarge it."
     ///
@@ -70,8 +80,56 @@ struct RecommendationCardView: View {
     /// difference is whether it has been cut off. See noteIsClipped.
     @State private var fullNoteHeight: CGFloat = 0
     @State private var shownNoteHeight: CGFloat = 0
+    /// A trip's stops or a list's items. nil until the fetch answers, which
+    /// is the difference between "no stops" and "not asked yet" — the first
+    /// draws nothing, the second draws nothing *and* leaves the count line
+    /// off rather than claiming "0 items".
+    @State private var loadedChildren: [FeedRecommendation]?
 
     private var category: RexCategory { RexCategory(rawType: rec.items?.type) }
+
+    /// Which collection this card is, if it is one. Trips and lists are the
+    /// only two cards whose subject is other cards.
+    private var childSource: CardChildStrip.Source? {
+        switch category {
+        case .trip: return .trip(rec.id)
+        case .list: return .list(rec.id)
+        default: return nil
+        }
+    }
+
+    /// Everything the strip and the count line read. The preset wins so the
+    /// harness never waits on a network it has no session for; otherwise it
+    /// is whatever the cache already holds, so a card scrolled off and back
+    /// draws complete on the first frame instead of growing a strip again.
+    private var children: [FeedRecommendation]? {
+        if let presetChildren { return presetChildren }
+        if let loadedChildren { return loadedChildren }
+        guard let childSource else { return nil }
+        return CardChildrenCache.shared.cached(childSource)
+    }
+
+    /// Nov 28 deck, the list page — "'12 items' under the title". A trip's
+    /// stops get the same line: same frame, same slot, and "4 stops" is the
+    /// one fact about a trip card that the title never carries.
+    ///
+    /// Only once the children are actually known. A count that starts absent,
+    /// appears, and shifts the title block down is worse than a count that
+    /// arrives with the strip it is counting — which is why both wait on the
+    /// same fetch.
+    private var childCountLine: String? {
+        guard let childSource, let children, !children.isEmpty else { return nil }
+        let n = children.count
+        switch childSource {
+        case .trip: return "\(n) stop\(n == 1 ? "" : "s")"
+        case .list: return "\(n) item\(n == 1 ? "" : "s")"
+        }
+    }
+
+    private func loadChildren() async {
+        guard presetChildren == nil, let childSource else { return }
+        loadedChildren = await CardChildrenCache.shared.load(childSource)
+    }
 
     /// How much trailing space the title needs to clear for whatever sits
     /// in the top-right corner — the status label or rating, and the "…"
@@ -280,6 +338,16 @@ struct RecommendationCardView: View {
                             bookSubtitleRow(subtitleLine, onTap: onBookAuthorTap)
                                 .padding(.trailing, titleTrailingReserve)
                             if let locality { localityRow(locality) }
+                        } else if let count = childCountLine {
+                            // Nov 29 — how big the collection is, under its
+                            // title, where a film's year and a place's
+                            // locality sit. The deck asks for it on the list
+                            // card by name; a trip gets it for the same
+                            // reason, and both read it off the fetch the
+                            // strip below is already making.
+                            metaRow(icon: category == .trip
+                                    ? "mappin.and.ellipse" : "list.bullet",
+                                    text: count)
                         } else if let release = releaseLine(item) {
                             // Nov 28 — "add the year of release under the
                             // title". Screen and audio categories only: a
@@ -529,6 +597,9 @@ struct RecommendationCardView: View {
             // Every card the same width, whatever's inside — see the 5 Sept
             // trip-card fix.
             .frame(maxWidth: .infinity)
+            // One fetch per card for both the strip and the count above it,
+            // so the two can never disagree about how many stops there are.
+            .task(id: rec.id) { await loadChildren() }
             .sheet(isPresented: $showingRexers) {
                 RexersSheetView(itemId: rec.item_id, itemTitle: item.title)
             }
@@ -551,13 +622,17 @@ struct RecommendationCardView: View {
     /// are the card's subject.
     @ViewBuilder
     private func media(item: RexItem) -> some View {
-        if category == .trip {
-            // Option 2 — "a swipeable row of three photos under the review,
-            // with each stop's name underneath".
-            CardChildStrip(source: .trip(rec.id), category: category, tileWidth: 106)
-        } else if category == .list {
-            // "Option 2 shows three bigger thumbnails across instead of four."
-            CardChildStrip(source: .list(rec.id), category: category, tileWidth: 98)
+        if let childSource, let children, !children.isEmpty {
+            // Trips take option 2 — "a swipeable row of three photos under
+            // the review, with each stop's name underneath"; lists take the
+            // third column, "three bigger thumbnails across instead of four,
+            // still swipeable for the rest". One view, one tile width apart.
+            CardChildStrip(
+                children: children,
+                category: category,
+                tileWidth: childSource.isTrip ? 106 : 98,
+                onOpen: onOpenItem
+            )
         }
     }
 
@@ -1000,6 +1075,8 @@ struct RecommendationCardView: View {
         if category == .place || category == .event,
            let item = rec.items, item.lat != nil, item.lng != nil,
            onViewOnMap != nil { return true }
+        // A trip's route to the map takes the same slot — see actionPill.
+        if category == .trip, onViewTripOnMap != nil, rec.items != nil { return true }
         if rec.isWant, onMarkBeen != nil,
            rec.user_id == RexAPI.shared.currentUserId { return true }
         return false
@@ -1025,6 +1102,17 @@ struct RecommendationCardView: View {
             // Nov 28 — places lost their map strip (option 3), so this pill
             // and the MAP tab on the card's edge are now the two ways to it.
             pill(icon: "map", text: "View on map") { onViewOnMap(rec.item_id) }
+        } else if category == .trip, let onViewTripOnMap, let item = rec.items {
+            // Nov 29 — a trip's only route to the map used to be the map
+            // tile on the card, and option 2 replaced that tile with the
+            // stops. Sept 10 — "when you click on the map in a trip card in
+            // the feed, it should take you to a filtered view of the map with
+            // just the pins for that trip" — so the route goes back in the
+            // one slot every card keeps for it, rather than disappearing with
+            // the picture it happened to be attached to.
+            pill(icon: "map", text: "See the route") {
+                onViewTripOnMap(rec.id, item.title)
+            }
         } else if rec.isWant, let onMarkBeen,
                   rec.user_id == RexAPI.shared.currentUserId {
             // Nov 22 — "been?" on a want card, which had a row of its own
@@ -1327,7 +1415,7 @@ private struct NoteShownHeightKey: PreferenceKey {
 /// what the trip's own page draws, and still what the map tab filters. What
 /// went is a map of Paris standing in for the eight places the trip is about.
 struct CardChildStrip: View {
-    enum Source: Equatable {
+    enum Source: Equatable, Hashable {
         case trip(String)
         case list(String)
 
@@ -1336,64 +1424,88 @@ struct CardChildStrip: View {
             case .trip(let id), .list(let id): return id
             }
         }
+
+        var isTrip: Bool {
+            if case .trip = self { return true }
+            return false
+        }
     }
 
-    let source: Source
+    /// Already loaded, by the card above. This view does no fetching of its
+    /// own: the count line under the title needs the same answer, and two
+    /// views asking separately is two requests that can disagree.
+    let children: [FeedRecommendation]
     let category: RexCategory
     var tileWidth: CGFloat = 98
     var tileHeight: CGFloat = 74
+    var onOpen: ((String) -> Void)? = nil
 
-    @State private var children: [FeedRecommendation] = []
-    /// Set only when the fetch actually answered. nil means it failed and
-    /// should be retried; [] means the trip genuinely has no stops yet — the
-    /// distinction TripMapTileView got wrong on 22 Nov and pinned a map onto
-    /// every card that had timed out once.
-    @State private var loaded = false
+    /// How wide the strip actually got. The arrow is drawn from this rather
+    /// than from a guess at how many tiles fit: 98pt tiles fit three on a
+    /// 393pt iPhone and four on a 440pt one, and an arrow promising a fifth
+    /// that is already on screen is the complaint from build 111 ("this says
+    /// there are photos to scroll to the right to see but there aren't").
+    @State private var availableWidth: CGFloat = 0
+    /// How far it has been scrolled. The arrow is a promise, so it goes away
+    /// once it has been kept — an arrow still pointing right at the end of
+    /// the row is the same wrong claim as one drawn over a row that fits.
+    @State private var scrolled: CGFloat = 0
 
-    var body: some View {
-        Group {
-            if children.isEmpty {
-                // Nothing at all rather than an empty frame: a trip with no
-                // stops is a card whose middle is the review, and 74pt of
-                // grey says only that something failed.
-                EmptyView()
-            } else {
-                strip
-            }
-        }
-        .task(id: source.id) { await load() }
+    /// Capped. A list of sixty pubs reads fine as "the first dozen, swipe for
+    /// more", and every extra tile is another image request on a card that
+    /// may well scroll past before anyone looks at it. The count line above
+    /// still says sixty, because it counts the fetch and not the strip.
+    private var shown: [FeedRecommendation] { Array(children.prefix(12)) }
+
+    private var contentWidth: CGFloat {
+        let n = CGFloat(shown.count)
+        return n * tileWidth + max(0, n - 1) * 9 + RexSpacing.cardPadding * 2
     }
 
-    private var strip: some View {
+    private var hasMore: Bool {
+        // Unmeasured means unknown, and an arrow drawn on a guess is the bug
+        // it is there to avoid. It appears on the next layout pass.
+        guard availableWidth > 0 else { return false }
+        // A point of slack at each end: a scroll that lands a hair short of
+        // the end should not leave an arrow pointing at nothing, and a row
+        // that overflows by less than a point is a rounding difference.
+        return contentWidth - availableWidth - scrolled > 1
+    }
+
+    var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(alignment: .top, spacing: 9) {
-                ForEach(children) { child in
-                    VStack(alignment: .leading, spacing: 5) {
-                        tile(child)
-                            .frame(width: tileWidth, height: tileHeight)
-                            .clipped()
-                            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        Text(child.items?.title ?? "")
-                            // "No text smaller than 11pt: type labels, dates,
-                            // thumbnail names and counts."
-                            .font(RexFont.text(11))
-                            .foregroundStyle(RexColor.mutedForeground)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .frame(width: tileWidth, alignment: .leading)
-                    }
+                ForEach(shown) { child in
+                    tileColumn(child)
                 }
             }
             .padding(.horizontal, RexSpacing.cardPadding)
+            .background(
+                GeometryReader { proxy in
+                    Color.clear.preference(
+                        key: StripOffsetKey.self,
+                        value: -proxy.frame(in: .named(Self.space)).minX
+                    )
+                }
+            )
         }
+        .coordinateSpace(name: Self.space)
         // #120 — a horizontal drag here is a scroll through the stops, not a
         // swipe that takes the card off the feed.
         .swipeToRemoveExclusionZone()
+        .background(
+            GeometryReader { proxy in
+                Color.clear.preference(key: StripWidthKey.self,
+                                       value: proxy.size.width)
+            }
+        )
+        .onPreferenceChange(StripWidthKey.self) { availableWidth = $0 }
+        .onPreferenceChange(StripOffsetKey.self) { scrolled = $0 }
         .overlay(alignment: .trailing) {
             // "An arrow on the right hinting there are more." Only when there
-            // genuinely are: four tiles that all fit need no affordance, and
-            // one drawn anyway is a promise of something that is not there.
-            if children.count > Int(3) {
+            // genuinely are: tiles that all fit need no affordance, and one
+            // drawn anyway is a promise of something that is not there.
+            if hasMore {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(RexColor.foreground)
@@ -1401,17 +1513,68 @@ struct CardChildStrip: View {
                     .background(RexColor.card, in: Circle())
                     .shadow(color: .black.opacity(0.16), radius: 3, y: 1)
                     .padding(.trailing, 6)
-                    .offset(y: -(tileHeight > 0 ? 9 : 0))
+                    // Centred on the pictures rather than on the whole
+                    // column, so it does not sit over a stop's name.
+                    .offset(y: -(nameHeight / 2))
                     .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
             }
         }
+        .animation(.easeInOut(duration: 0.15), value: hasMore)
         .padding(.bottom, RexSpacing.md)
+    }
+
+    /// The name line's share of the column's height, used to centre the arrow
+    /// on the tiles. 11pt type plus the 5pt gap above it.
+    private var nameHeight: CGFloat { 19 }
+
+    private static let space = "CardChildStrip"
+
+    /// One stop. A button, not a picture: tapping a stop opens that place,
+    /// which is the whole reason for showing its face on the card.
+    @ViewBuilder
+    private func tileColumn(_ child: FeedRecommendation) -> some View {
+        let name = child.items?.title ?? ""
+        let column = VStack(alignment: .leading, spacing: 5) {
+            tile(child)
+                .frame(width: tileWidth, height: tileHeight)
+                .clipped()
+                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            Text(name)
+                // "No text smaller than 11pt: type labels, dates, thumbnail
+                // names and counts."
+                .font(RexFont.text(11))
+                .foregroundStyle(RexColor.mutedForeground)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(width: tileWidth, alignment: .leading)
+        }
+        .contentShape(Rectangle())
+
+        if let onOpen {
+            Button { onOpen(child.item_id) } label: { column }
+                .buttonStyle(.plain)
+                .accessibilityLabel(name.isEmpty ? "Open this stop" : "Open \(name)")
+        } else {
+            // No destination wired (the layout harness, a share preview):
+            // drawn, and left to fall through to the card rather than drawn
+            // as a button that does nothing.
+            column
+        }
     }
 
     @ViewBuilder
     private func tile(_ child: FeedRecommendation) -> some View {
-        let urlString = child.photo_urls?.first ?? child.items?.image_url
-        if let urlString, let url = URL(string: urlString) {
+        // The stop's own photograph first, then the catalogue picture.
+        // Nov 28 deck, the list page — "ensure the thumbnail images for
+        // products or places are being properly inputted": photo_url is the
+        // older single-photo column and plenty of rows still only have that
+        // one, so it is tried too rather than falling to the dino.
+        let urlString = child.photo_urls?.first
+            ?? child.photo_url
+            ?? child.items?.image_url
+        if let urlString, !urlString.isEmpty, let url = URL(string: urlString) {
             // GoogleSafeAsyncImage, not AsyncImage: a Google Places photo
             // needs the bundle-id header and fails into the placeholder
             // otherwise. See thumbnailURL.
@@ -1426,28 +1589,93 @@ struct CardChildStrip: View {
     }
 
     private var placeholder: some View {
-        // The child's own category would be better than the parent's, but a
-        // stop with no photograph usually has no type either; the trip's
-        // mascot is at least the right family.
+        // The child's own category, when it has one: a list of books and a
+        // list of restaurants are both lists, and the parent's mascot on
+        // every tile says only which card you are looking at.
         Image(category.placeholderImageName)
             .resizable()
             .aspectRatio(contentMode: .fill)
             .background(RexColor.muted)
     }
+}
 
-    private func load() async {
-        guard !loaded else { return }
-        let fetched: [FeedRecommendation]?
-        switch source {
-        case .trip(let id):
-            fetched = try? await RexAPI.shared.fetchTripStops(tripRecommendationId: id)
-        case .list(let id):
-            fetched = try? await RexAPI.shared.fetchListItems(listRecommendationId: id)
+private struct StripWidthKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+private struct StripOffsetKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+/// Nov 29 — one fetch per trip or list, shared by every card showing it.
+///
+/// The strip used to fetch inside itself, which meant a feed with the same
+/// trip in two places asked twice, and a card scrolled off the screen and
+/// back asked again and grew its strip from nothing a second time. Neither is
+/// visible as a bug so much as a feed that keeps rearranging itself under
+/// your thumb.
+///
+/// Held briefly rather than for the session: a stop added to a trip should
+/// show up when you come back to the feed, not after a restart.
+@MainActor
+final class CardChildrenCache {
+    static let shared = CardChildrenCache()
+
+    private struct Entry {
+        let children: [FeedRecommendation]
+        let at: Date
+    }
+
+    private var entries: [CardChildStrip.Source: Entry] = [:]
+    private var inFlight: [CardChildStrip.Source: Task<[FeedRecommendation]?, Never>] = [:]
+    private let ttl: TimeInterval = 120
+
+    func cached(_ source: CardChildStrip.Source) -> [FeedRecommendation]? {
+        guard let entry = entries[source],
+              Date().timeIntervalSince(entry.at) < ttl else { return nil }
+        return entry.children
+    }
+
+    /// nil when the fetch failed, which is not the same as a trip with no
+    /// stops: a failure is retried on the next appearance, an empty trip is
+    /// remembered as empty and draws no strip.
+    func load(_ source: CardChildStrip.Source) async -> [FeedRecommendation]? {
+        if let hit = cached(source) { return hit }
+        if let running = inFlight[source] { return await running.value }
+
+        let task = Task<[FeedRecommendation]?, Never> {
+            switch source {
+            case .trip(let id):
+                return try? await RexAPI.shared.fetchTripStops(tripRecommendationId: id)
+            case .list(let id):
+                return try? await RexAPI.shared.fetchListItems(listRecommendationId: id)
+            }
         }
-        // Capped. A list of sixty pubs reads fine as "the first dozen, swipe
-        // for more", and every extra tile is another image request on a card
-        // that may well scroll past before anyone looks at it.
-        children = Array((fetched ?? []).prefix(12))
-        loaded = fetched != nil
+        inFlight[source] = task
+        let fetched = await task.value
+        inFlight[source] = nil
+        if let fetched { entries[source] = Entry(children: fetched, at: Date()) }
+        return fetched
+    }
+
+    /// After anything that changes what is on a trip or a list, so the feed
+    /// does not keep showing the row as it was two minutes ago.
+    func forget(_ source: CardChildStrip.Source) {
+        entries[source] = nil
+    }
+
+    /// Dropped whenever the feed itself reloads. A card already on screen
+    /// keeps what it fetched — its own `.task` has run and will not run again
+    /// until the row is recycled — so this is not an instant refresh; it is
+    /// what stops a stop added five minutes ago from still being missing when
+    /// you scroll back up to the trip. The 120s window covers the rest.
+    func forgetAll() {
+        entries.removeAll()
     }
 }

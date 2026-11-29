@@ -1884,7 +1884,10 @@ struct FeedView: View {
             onMarkBeen: { activeSheet = .markBeen(rec) },
             onViewOnMap: onViewOnMap,
             onViewTripOnMap: onViewTripOnMap,
-            stackFooter: footer
+            stackFooter: footer,
+            // Nov 29 — a stop in a trip's row, or an item in a list's,
+            // opens that place rather than the collection it sits on.
+            onOpenItem: { path.append($0) }
         )
     }
 
@@ -1922,6 +1925,9 @@ struct FeedView: View {
     }
 
     private func loadFeed() async {
+        // Nov 29 — a trip's stops and a list's items are cached between
+        // cards; a feed reload is the moment to stop trusting them.
+        CardChildrenCache.shared.forgetAll()
         // Sept 17 — who's blocked, in either direction; everything below
         // is filtered against it (RexAPI.filterHidden).
         await RexAPI.shared.refreshHiddenUsers()

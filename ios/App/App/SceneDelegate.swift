@@ -207,6 +207,170 @@ struct CardLayoutHarness: View {
     }
     """
 
+    /// Nov 29 — the two cards whose subject is other cards. Both were shipped
+    /// in build 115 having never been watched render: the harness had no trip
+    /// and no list, and the simulator has no session to fetch either with.
+    /// Preset children are what let them be looked at here.
+    private static let tripJson = """
+    {
+      "id": "harness-trip",
+      "rating": 9,
+      "note": "Four days of eating. The 11th is where everything good is — we barely left it after the first morning.",
+      "created_at": "2026-11-24T10:00:00Z",
+      "photo_url": null,
+      "photo_urls": null,
+      "tags": null,
+      "user_id": "harness-user",
+      "item_id": "harness-trip-item",
+      "trip_section": null,
+      "is_anonymous": false,
+      "list_section": null,
+      "show_in_feed": true,
+      "recommendation_tags": null,
+      "items": {
+        "id": "harness-trip-item",
+        "type": "trip",
+        "title": "Paris pour le weekend",
+        "subtitle": null,
+        "image_url": null,
+        "genre": null,
+        "address": null,
+        "lat": null,
+        "lng": null
+      },
+      "profiles": {
+        "username": "phoebe",
+        "display_name": "Phoebe",
+        "avatar_url": null
+      },
+      "creators": null
+    }
+    """
+
+    private static let listJson = """
+    {
+      "id": "harness-list",
+      "rating": 0,
+      "note": "Every pub in London worth crossing town for. Kept adding to it all year.",
+      "created_at": "2026-11-20T18:00:00Z",
+      "photo_url": null,
+      "photo_urls": null,
+      "tags": null,
+      "user_id": "harness-user",
+      "item_id": "harness-list-item",
+      "trip_section": null,
+      "is_anonymous": false,
+      "list_section": null,
+      "show_in_feed": true,
+      "recommendation_tags": null,
+      "items": {
+        "id": "harness-list-item",
+        "type": "list",
+        "title": "Pubs worth the journey",
+        "subtitle": null,
+        "image_url": null,
+        "genre": null,
+        "address": null,
+        "lat": null,
+        "lng": null
+      },
+      "profiles": {
+        "username": "katy_finnis",
+        "display_name": "Kathryn",
+        "avatar_url": null
+      },
+      "creators": null
+    }
+    """
+
+    /// One stop or list item. The deliberate `nil` image on one of them is
+    /// the case the strip has to survive: a place somebody added by hand with
+    /// no photograph, which falls to the category's mascot.
+    private static func childJson(id: String, title: String, type: String,
+                                  image: String?) -> String {
+        let imageField = image.map { "\"\($0)\"" } ?? "null"
+        return """
+        {
+          "id": "\(id)",
+          "rating": 8,
+          "note": null,
+          "created_at": "2026-11-24T10:00:00Z",
+          "photo_url": null,
+          "photo_urls": null,
+          "tags": null,
+          "user_id": "harness-user",
+          "item_id": "\(id)-item",
+          "trip_section": null,
+          "is_anonymous": false,
+          "list_section": null,
+          "show_in_feed": false,
+          "recommendation_tags": null,
+          "items": {
+            "id": "\(id)-item",
+            "type": "\(type)",
+            "title": "\(title)",
+            "subtitle": null,
+            "image_url": \(imageField),
+            "genre": null,
+            "address": null,
+            "lat": null,
+            "lng": null
+          },
+          "profiles": {
+            "username": "phoebe",
+            "display_name": "Phoebe",
+            "avatar_url": null
+          },
+          "creators": null
+        }
+        """
+    }
+
+    private static func children(
+        _ rows: [(prefix: String, title: String, type: String, image: String?)]
+    ) -> [FeedRecommendation] {
+        rows.enumerated().compactMap { index, row in
+            let json = childJson(id: "\(row.prefix)-\(index)", title: row.title,
+                                 type: row.type, image: row.image)
+            return try? JSONDecoder().decode(FeedRecommendation.self,
+                                             from: Data(json.utf8))
+        }
+    }
+
+    /// Five stops: a long name that has to truncate, a short one, and one
+    /// with no picture at all.
+    private var tripStops: [FeedRecommendation] {
+        Self.children([
+            ("stop", "Le Chateaubriand", "place", "https://image.tmdb.org/t/p/w500/20i4nShZZg1g1VFHSB8xpaYM4r7.jpg"),
+            ("stop", "Clamato", "place", "https://covers.openlibrary.org/b/id/15195855-M.jpg"),
+            ("stop", "Septime La Cave et le Bar à Vin", "place", nil),
+            ("stop", "Du Pain et des Idées", "place", "https://image.tmdb.org/t/p/w500/20i4nShZZg1g1VFHSB8xpaYM4r7.jpg"),
+            ("stop", "Chez Alain Miam Miam", "place", "https://covers.openlibrary.org/b/id/15195855-M.jpg"),
+        ])
+    }
+
+    /// Seven, so the count line says seven and the arrow has something to
+    /// point at.
+    private var listItems: [FeedRecommendation] {
+        Self.children([
+            ("item", "The Marksman", "place", "https://image.tmdb.org/t/p/w500/20i4nShZZg1g1VFHSB8xpaYM4r7.jpg"),
+            ("item", "The Pelton Arms", "place", nil),
+            ("item", "The Royal Oak, Borough", "place", "https://covers.openlibrary.org/b/id/15195855-M.jpg"),
+            ("item", "The Harp", "place", "https://image.tmdb.org/t/p/w500/20i4nShZZg1g1VFHSB8xpaYM4r7.jpg"),
+            ("item", "The Cow", "place", "https://covers.openlibrary.org/b/id/15195855-M.jpg"),
+            ("item", "The Pineapple", "place", nil),
+            ("item", "The Anchor & Hope", "place", "https://image.tmdb.org/t/p/w500/20i4nShZZg1g1VFHSB8xpaYM4r7.jpg"),
+        ])
+    }
+
+    private var trip: FeedRecommendation? {
+        try? JSONDecoder().decode(FeedRecommendation.self, from: Data(Self.tripJson.utf8))
+    }
+
+    private var list: FeedRecommendation? {
+        try? JSONDecoder().decode(FeedRecommendation.self, from: Data(Self.listJson.utf8))
+    }
+
     private var tv: FeedRecommendation? {
         try? JSONDecoder().decode(FeedRecommendation.self, from: Data(Self.tvJson.utf8))
     }
@@ -270,6 +434,28 @@ struct CardLayoutHarness: View {
                         // strip reading "Wants to try" rather than a heart.
                         RecommendationCardView(
                             rec: tv, rexCount: 1, isOnMyList: false, wanters: []
+                        )
+                    }
+                    if let trip {
+                        // Trips, option 2 — the stops in a swipeable row
+                        // with their names underneath, and "5 stops" under
+                        // the title. onOpenItem is what makes a tile a
+                        // button, so the harness passes one.
+                        RecommendationCardView(
+                            rec: trip, rexCount: 1, isOnMyList: false, wanters: [],
+                            onViewTripOnMap: { _, _ in },
+                            onOpenItem: { _ in },
+                            presetChildren: tripStops
+                        )
+                    }
+                    if let list {
+                        // Lists, the third column — three bigger thumbnails
+                        // across, still swipeable for the rest, and "7
+                        // items" under the title.
+                        RecommendationCardView(
+                            rec: list, rexCount: 1, isOnMyList: false, wanters: [],
+                            onOpenItem: { _ in },
+                            presetChildren: listItems
                         )
                     }
                     // Stacked reviews, option 1 — the strip underneath is
