@@ -809,24 +809,11 @@ struct ItemDetailView: View {
                 // cannot. ViewThatFits takes the first that fits, and both
                 // single-line options demand their natural width, so neither
                 // can be chosen unless it really does fit.
-                ViewThatFits(in: .horizontal) {
-                    pageTitle(item, size: min(26, titleSize(for: item.title)))
-                        .lineLimit(1)
-                        .fixedSize()
-                    pageTitle(item, size: min(21, titleSize(for: item.title)))
-                        .lineLimit(1)
-                        .fixedSize()
-                    pageTitle(item, size: min(26, titleSize(for: item.title)))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                // Nov 29 — "title shouldn't go over pic." The cover crosses
-                // the fold and hangs this far into the sheet, so the title's
-                // first line starts below it. 12 was not enough and the "+"
-                // of "WELL KNEADED + EARLSFIELD SANDWICH CLUB" was behind the
-                // artwork. The 6 is the VStack's own top padding, already
-                // spent; the 4 is air, so the two never touch.
-                .padding(.top, max(12, RexHeaderMetrics.coverOverhang - 6 + 4))
+                // Nov 22 — "make the title smaller… can we fit on to one
+                // line?" / Nov 29 — "move this title up to align to the bottom
+                // of the wave." Both live in RexPageTitle now, next to the
+                // band metrics they depend on and shared with the harness.
+                RexPageTitle(title: item.title)
 
                 // The byline is the one place a voice belongs: an author, a
                 // cuisine and a neighbourhood, a year and a run of seasons.
@@ -1139,22 +1126,6 @@ struct ItemDetailView: View {
         let google = (item?.google_photo_urls ?? []).first
         let candidate = google ?? item?.image_url
         return candidate == heroPhoto ? nil : candidate
-    }
-
-    /// Archivo Black is wide, and a 44pt title that runs to five lines stops
-    /// being a title. Long names step down rather than wrap forever; short
-    /// ones keep the full size, which is the whole reason for the face.
-    /// Oct 14 — "font size can come down quite a bit on both the title and
-    /// the description underneath." It was set against the mockup, where a
-    /// title sits alone on a wide artboard; on a phone, under a band, above a
-    /// row of faces, 44pt of Archivo Black is shouting.
-    private func titleSize(for title: String) -> CGFloat {
-        switch title.count {
-        case ..<18: return 34
-        case ..<30: return 30
-        case ..<48: return 26
-        default: return 23
-        }
     }
 
     private var coverIsPortrait: Bool {
@@ -2881,12 +2852,6 @@ struct ItemDetailView: View {
     }
 
     /// The page's title, before the line-breaking decision is made about it.
-    private func pageTitle(_ item: RexItem, size: CGFloat) -> some View {
-        Text(item.title)
-            .font(RexFont.display(size))
-            .lineSpacing(-4)
-            .foregroundStyle(RexColor.foreground)
-    }
 
     /// Which categories get the strip: the ones with a catalogue behind them
     /// and therefore facts to state. A place has opening hours and a map

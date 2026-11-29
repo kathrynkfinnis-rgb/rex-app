@@ -118,47 +118,65 @@ struct RexCardActions: View {
             // want has no recommendation row for a like or comment to hang
             // off. want_likes / want_comments (migration 20260905140000)
             // give it one of its own, so they're back for everything.
+            // Nov 29 — "reduce the space between the number and the heart. Put
+            // it as close as the comment number."
+            //
+            // Splitting the count out of the heart's own button (so pressing
+            // it shows who liked rather than liking) put it on the far side of
+            // the row's .sm gap: 6pt of the heart's padding, then 8 of stack
+            // spacing, 14 in all, against the 3 the comment's count sits at
+            // inside action(). This stack puts the pair back on the comment's
+            // geometry exactly — 6 lead, glyph, 3, count, 6 trail — while
+            // leaving them two separate targets.
             do {
-                action(
-                    // .destructive (the spec's Error red), not .accent — accent
-                    // is gold now, reserved for premium/award/featured contexts,
-                    // and a liked heart isn't one of those.
-                    icon: liked ? "heart.fill" : "heart",
-                    tint: liked ? RexColor.destructive : RexColor.mutedForeground,
-                    // No count inside the heart: it is its own button now,
-                    // immediately to the right, so the glyph likes and the
-                    // number shows you who did.
-                    count: 0,
-                    label: liked ? "Unlike" : "Like"
-                ) {
-                    Task { await toggleLike() }
-                }
-
-                if likes > 0 {
+                HStack(spacing: 3) {
                     Button {
-                        // A want's likes live in want_likes and carry no
-                        // names, and LikersSheetView reads recommendation_
-                        // likes — so on a want the number is a number and
-                        // nothing opens. Better than a sheet that is always
-                        // empty.
-                        if !rec.isWant { showingLikers = true }
+                        Task { await toggleLike() }
                     } label: {
-                        Text("\(likes)")
-                            .font(RexFont.text(11))
-                            .foregroundStyle(RexColor.mutedForeground)
-                            .fixedSize()
-                            // Tall rather than wide, same bargain the icons
-                            // strike: 44 tall is free, 44 wide is not
-                            // available in this row at any price.
+                        // .destructive (the spec's Error red), not .accent —
+                        // accent is gold now, reserved for premium/award/
+                        // featured contexts, and a liked heart isn't one.
+                        Image(systemName: liked ? "heart.fill" : "heart")
+                            .font(.system(size: 15))
+                            .foregroundStyle(liked ? RexColor.destructive
+                                                   : RexColor.mutedForeground)
                             .frame(minHeight: 44)
-                            .padding(.trailing, 4)
+                            .padding(.leading, 6)
+                            // The count takes the trailing 6 when there is
+                            // one, so the gap stays 3 either way.
+                            .padding(.trailing, likes > 0 ? 0 : 6)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(rec.isWant)
-                    .accessibilityLabel(rec.isWant
-                                        ? "\(likes) likes"
-                                        : "See who liked this")
+                    .disabled(busy)
+                    .accessibilityLabel(liked ? "Unlike" : "Like")
+
+                    if likes > 0 {
+                        Button {
+                            // A want's likes live in want_likes and carry no
+                            // names, and LikersSheetView reads recommendation_
+                            // likes — so on a want the number is a number and
+                            // nothing opens. Better than a sheet that is
+                            // always empty.
+                            if !rec.isWant { showingLikers = true }
+                        } label: {
+                            Text("\(likes)")
+                                .font(RexFont.text(11))
+                                .foregroundStyle(RexColor.mutedForeground)
+                                .fixedSize()
+                                // Tall rather than wide, same bargain the
+                                // icons strike: 44 tall is free, 44 wide is
+                                // not available in this row at any price.
+                                .frame(minHeight: 44)
+                                .padding(.trailing, 6)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(rec.isWant)
+                        .accessibilityLabel(rec.isWant
+                                            ? "\(likes) likes"
+                                            : "See who liked this")
+                    }
                 }
 
                 // Comments live on the detail screen. #130 — this used to rely

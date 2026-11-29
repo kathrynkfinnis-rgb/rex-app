@@ -78,6 +78,28 @@ enum RexHeaderMetrics {
     /// would wrap to four. Starting below it costs one gap, once.
     static var coverOverhang: CGFloat { thumbTop + thumbHeight - bandHeight }
     static var photoCoverOverhang: CGFloat { photoThumbTop + thumbHeight - photoBandHeight }
+
+    /// Nov 29 — "can we move this title up to align to the bottom of the wave?
+    /// On all cards."
+    ///
+    /// Starting below the cover (coverOverhang, above) left 38 points of empty
+    /// page between the wave and the title, and on the left-hand side — where
+    /// the title is — the wave's own curve has already given the ground
+    /// another 20 or so, so the gap reads as about 60. The cover is nowhere
+    /// near it: it sits in the right-hand 129 points and the title is short
+    /// enough to clear it on most pages.
+    ///
+    /// So: how much width the cover takes out of the sheet, measured from the
+    /// page's trailing margin, for a title that wants to sit beside it rather
+    /// than below it. thumbTrailing is measured from the band, which bleeds 16
+    /// points past the page on each side, so that 16 comes back off here.
+    ///
+    /// This does not replace coverOverhang — it is the other half of the same
+    /// decision. A title that fits in the width this leaves goes up beside the
+    /// cover; one that doesn't still starts below it, at full width, because
+    /// "WELL KNEADED + EARLSFIELD SANDWICH CLUB" in 232 points wraps to four
+    /// lines and the page stops being a page with a title on it.
+    static var coverFootprint: CGFloat { thumbWidth + thumbTrailing - 16 }
 }
 
 /// The curve that separates the painting from the page.
@@ -227,6 +249,105 @@ struct RexHeaderThumbnail: View {
             Image(systemName: category.symbol)
                 .font(.system(size: 30))
                 .foregroundStyle(RexColor.primary)
+        }
+    }
+}
+
+/// The page's own title, placed against the header above it.
+///
+/// Lives here rather than in ItemDetailView because HeaderHarness used to
+/// hand-copy it, and a hand-copied replica is a replica of whatever the page
+/// looked like on the day it was written — this one still had the title 12
+/// points under the band long after the real page had moved it to 36, which
+/// made the harness useless for the one question it exists to answer. One
+/// view, both callers, no drift.
+struct RexPageTitle: View {
+    let title: String
+
+    var body: some View {
+        // Nov 22 — "make the title smaller… can we fit on to one line?" Yes,
+        // usually. Three tries: 26, then 21, then wrapping for the titles that
+        // genuinely cannot. ViewThatFits takes the first that fits, and both
+        // single-line options demand their natural width, so neither can be
+        // chosen unless it really does.
+        //
+        // Nov 29 — "can we move this title up to align to the bottom of the
+        // wave? On all cards", then "for long titles, can we just move them up
+        // but wrap the text?"
+        //
+        // So every title starts at the wave, and the column it starts in is
+        // always narrow enough to miss the cover. That answers "title
+        // shouldn't go over pic" (28 November) differently and better than the
+        // old answer did: the title used to start BELOW the cover's overhang,
+        // which cleared it but left 38 points of empty page doing it. Clearing
+        // it sideways costs nothing vertically, and the only price is that a
+        // long title wraps in 231 points rather than 370.
+        //
+        // ViewThatFits is choosing the size now rather than the position: 26
+        // on one line, 21 on one line, then wrapping at whatever size(for:)
+        // thinks the length deserves. The first two demand their natural width
+        // (see `raised`), so neither can win unless the title really does fit
+        // beside the artwork on a single line; the last always fits, because
+        // it is allowed to wrap.
+        ViewThatFits(in: .horizontal) {
+            raised(min(26, Self.size(for: title)))
+            raised(min(21, Self.size(for: title)))
+            raised(Self.size(for: title), wrapping: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func text(_ size: CGFloat) -> some View {
+        Text(title)
+            .font(RexFont.display(size))
+            .lineSpacing(-4)
+            .foregroundStyle(RexColor.foreground)
+    }
+
+    /// The title tucked up under the wave, in the column the cover leaves.
+    ///
+    /// On one line (`wrapping: false`) `fixedSize` is what makes this work as
+    /// a ViewThatFits candidate — it makes the Text demand its natural width
+    /// rather than compressing, so the candidate's required width is the title
+    /// plus the reserved strip, and ViewThatFits rejects it the moment the two
+    /// together don't fit. Without it a Text would simply truncate and so
+    /// would always "fit", and nothing after it could ever be chosen.
+    ///
+    /// Wrapping, it is the opposite: the last resort, which has to fit, so it
+    /// takes the width it is given and grows downwards instead.
+    ///
+    /// The 10 is air between the title's last letter and the artwork.
+    ///
+    /// The negative top is the font's own doing. Archivo Black carries a good
+    /// deal of ascent above its cap height, so a title whose BOX starts at the
+    /// wave still LOOKS like it starts 28 points below it — which is most of
+    /// the gap that was being complained about, and no amount of moving the
+    /// box down to zero would have closed it. 8 points of box above the wave
+    /// puts the capital where the eye expects it: a 20-point raise reads as
+    /// touching the curve, 12 still leaves a visible band of nothing, and this
+    /// sits between them with the air on the right side of tight.
+    private func raised(_ size: CGFloat, wrapping: Bool = false) -> some View {
+        text(size)
+            .lineLimit(wrapping ? nil : 1)
+            .fixedSize(horizontal: !wrapping, vertical: true)
+            .padding(.trailing, RexHeaderMetrics.coverFootprint + 10)
+            .padding(.top, -14)
+    }
+
+    /// Archivo Black is wide, and a 44pt title that runs to five lines stops
+    /// being a title. Long names step down rather than wrap forever; short
+    /// ones keep the full size, which is the whole reason for the face.
+    ///
+    /// Oct 14 — "font size can come down quite a bit on both the title and the
+    /// description underneath." It was set against the mockup, where a title
+    /// sits alone on a wide artboard; on a phone, under a band, above a row of
+    /// faces, 44pt of Archivo Black is shouting.
+    static func size(for title: String) -> CGFloat {
+        switch title.count {
+        case ..<18: return 34
+        case ..<30: return 30
+        case ..<48: return 26
+        default: return 23
         }
     }
 }

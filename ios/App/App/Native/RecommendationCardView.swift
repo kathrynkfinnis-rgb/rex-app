@@ -1117,6 +1117,9 @@ struct RecommendationCardView: View {
         switch category {
         case .tv, .movie, .podcast: return "Seen? Rate it"
         case .book: return "Read it? Rate it"
+        // Nov 29 — "recipes should say 'made it? Rate it'". You have not
+        // "been" to a Basque cheesecake either.
+        case .recipe: return "Made it? Rate it"
         default: return "Been? Rate it"
         }
     }

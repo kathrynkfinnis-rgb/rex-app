@@ -27,6 +27,12 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             window?.makeKeyAndVisible()
             return
         }
+        if UserDefaults.standard.bool(forKey: "RexMapHarness") {
+            window?.rootViewController = UIHostingController(rootView: MapLayoutHarness())
+            window?.overrideUserInterfaceStyle = .light
+            window?.makeKeyAndVisible()
+            return
+        }
         if UserDefaults.standard.bool(forKey: "RexShelfHarness") {
             window?.rootViewController = UIHostingController(rootView: ShelfTileHarness())
             window?.overrideUserInterfaceStyle = .light
@@ -620,6 +626,104 @@ struct ShelfTileHarness: View {
     }
 }
 
+/// `-RexMapHarness 1` — the map with a London's worth of pins on it and no
+/// session behind them. Nov 29, for the clustering rewrite: whether pins come
+/// apart at a sensible zoom is not a thing anybody can read off the source,
+/// and the alternative to this is shipping a build to find out.
+///
+/// The mock is built to be hostile in the three ways the real map is. There
+/// is a dense high street where pins sit 20–60 metres apart, which is the
+/// "Londis and Scotch Meats under one bubble" case; two pairs at literally the
+/// same coordinate, which no zoom can separate and which should open the list
+/// instead; and a scatter across the city, which is what the map looks like
+/// when you open it.
+struct MapLayoutHarness: View {
+    /// -RexMapPins <n> to vary the crowd. The default is about what a London
+    /// user has after a few months.
+    private var density: Int {
+        let set = UserDefaults.standard.integer(forKey: "RexMapPins")
+        return set > 0 ? set : 160
+    }
+
+    /// What the last tap resolved to. The two paths out of a cluster tap look
+    /// identical from outside — one zooms, one opens a list — and the list is
+    /// the one that matters, because it is the only answer for pins that are
+    /// at the same address and can never come apart.
+    @State private var lastTap = "Tap a pin or a bubble"
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            AppleMapView(
+                places: Self.places(density: density),
+                center: CLLocationCoordinate2D(latitude: 51.5074, longitude: -0.1278),
+                radiusMeters: 8_000,
+                focusRequest: nil,
+                onSelect: { lastTap = "one: \($0.title)" },
+                onSelectMany: { lastTap = "list of \($0.count): "
+                    + $0.map(\.title).joined(separator: ", ") }
+            )
+            Text(lastTap)
+                .font(.system(size: 13, weight: .medium))
+                .padding(10)
+                .frame(maxWidth: .infinity)
+                .background(.white.opacity(0.92))
+                .padding(.bottom, 30)
+        }
+        .ignoresSafeArea()
+    }
+
+    private static func place(
+        _ id: String, _ title: String, _ lat: Double, _ lng: Double, _ genre: String
+    ) -> MapPlace {
+        MapPlace(
+            id: id, title: title, subtitle: nil, type: "place", genre: genre,
+            address: nil, lat: lat, lng: lng, image_url: nil,
+            recommendations: [
+                MapRecStub(id: "r-" + id, rating: 8, user_id: "u1", trip_id: nil, profiles: nil)
+            ]
+        )
+    }
+
+    static func places(density: Int) -> [MapPlace] {
+        var out: [MapPlace] = []
+        let genres = ["Restaurant", "Bar", "Cafe", "Hotel", "Shop"]
+
+        // A high street: pins along 400 metres of one road, which at the
+        // zoom you actually read a neighbourhood at is a single knot.
+        for i in 0..<14 {
+            out.append(place(
+                "high-\(i)", "High street \(i)",
+                51.4975 + Double(i) * 0.00032,
+                -0.1420 + Double(i) * 0.00008,
+                genres[i % genres.count]
+            ))
+        }
+
+        // Two pairs at exactly the same point: the restaurant and the bar
+        // upstairs. These must never separate, however far you zoom, and
+        // tapping them has to open the list rather than zoom forever.
+        out.append(place("same-a1", "Ground floor", 51.5136, -0.1365, "Restaurant"))
+        out.append(place("same-a2", "Bar upstairs", 51.5136, -0.1365, "Bar"))
+        out.append(place("same-b1", "The Castle", 51.5201, -0.0975, "Bar"))
+        out.append(place("same-b2", "Castle kitchen", 51.5201, -0.0975, "Restaurant"))
+
+        // And the rest of the city, spread deterministically — no RNG, so two
+        // runs are the same map and a change in the picture means a change in
+        // the code.
+        for i in 0..<max(0, density - 18) {
+            let a = Double(i) * 2.399963
+            let r = 0.004 + Double(i % 23) * 0.00196
+            out.append(place(
+                "city-\(i)", "Place \(i)",
+                51.5074 + sin(a) * r,
+                -0.1278 + cos(a) * r * 1.6,
+                genres[i % genres.count]
+            ))
+        }
+        return out
+    }
+}
+
 /// TEMPORARY — `-RexHeaderHarness 1`. The Rex page's header alone, which is
 /// the part of it that needs no session: band, wave and cover, at whatever
 /// RexHeaderMetrics currently says. Nov 22, to check the tightened band still
@@ -628,6 +732,12 @@ struct HeaderHarness: View {
     /// -RexHeaderHarness 2 shows a place instead of a book: a photograph
     /// somebody took across the band, the listing photo in the card on it.
     private var isPlace: Bool { UserDefaults.standard.bool(forKey: "RexPlaceHarness") }
+
+    /// -RexHeaderTitle "…" to try a particular name against the cover.
+    private var title: String {
+        UserDefaults.standard.string(forKey: "RexHeaderTitle")
+            ?? (isPlace ? "TYCOZ - Crêperie & Oyster Bar" : "Fundamentally")
+    }
 
     var body: some View {
         ScrollView {
@@ -672,16 +782,21 @@ struct HeaderHarness: View {
 
                 VStack(alignment: .leading, spacing: 0) {
                     if isPlace { RexCategoryPill(category: .place) }
-                    ViewThatFits(in: .horizontal) {
-                        Text(isPlace ? "TYCOZ - Crêperie & Oyster Bar" : "Fundamentally")
-                            .font(RexFont.display(26)).lineSpacing(-4).lineLimit(1).fixedSize()
-                        Text(isPlace ? "TYCOZ - Crêperie & Oyster Bar" : "Fundamentally")
-                            .font(RexFont.display(21)).lineSpacing(-4).lineLimit(1).fixedSize()
-                        Text(isPlace ? "TYCOZ - Crêperie & Oyster Bar" : "Fundamentally")
-                            .font(RexFont.display(26)).lineSpacing(-4)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 12)
+                    // Nov 29 — the real view, not a copy of it. This used to
+                    // be three hand-written Text candidates with
+                    // .padding(.top, 12) under them, which is what the page
+                    // looked like on 28 November and not what it has looked
+                    // like since; the harness said the title sat 12 points
+                    // under the band while the page had it at 36. Calling
+                    // RexPageTitle means the next change to the title shows up
+                    // here without anybody remembering to copy it across.
+                    //
+                    // -RexHeaderTitle <string> overrides the title, which is
+                    // how you see where a long one lands: the short ones go up
+                    // beside the cover and the long ones drop below it, and
+                    // the only way to know which side of that line a title
+                    // falls on is to put it in.
+                    RexPageTitle(title: title)
                     // One font, one size, with the address below it.
                     Text(isPlace ? "Crêperie · 11th arrondissement" : "Nussaibah Younis")
                         .font(RexFont.text(13))
