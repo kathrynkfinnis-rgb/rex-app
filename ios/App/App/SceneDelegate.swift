@@ -286,6 +286,50 @@ struct CardLayoutHarness: View {
     /// One stop or list item. The deliberate `nil` image on one of them is
     /// the case the strip has to survive: a place somebody added by hand with
     /// no photograph, which falls to the category's mascot.
+    /// Nov 29 — "blasts should be their own colour", and "I want to see how
+    /// many responses have been submitted on a blast". The "blast-" prefix is
+    /// what FeedRecommendation.isBlast actually looks at, the same way
+    /// "want-" works on the TV mock above.
+    private static let blastJson = """
+    {
+      "id": "blast-harness-4",
+      "rating": 0,
+      "note": "Anywhere good for a long lunch in Venice? Somewhere we can sit outside and stay for three hours.",
+      "created_at": "2026-11-29T09:00:00Z",
+      "photo_url": null,
+      "photo_urls": null,
+      "tags": null,
+      "user_id": "harness-user",
+      "item_id": "harness-blast-item",
+      "trip_section": null,
+      "is_anonymous": false,
+      "list_section": null,
+      "show_in_feed": true,
+      "recommendation_tags": null,
+      "items": {
+        "id": "harness-blast-item",
+        "type": "place",
+        "title": "Any Venice restaurant or bar Rex?",
+        "subtitle": null,
+        "image_url": null,
+        "genre": null,
+        "address": null,
+        "lat": null,
+        "lng": null
+      },
+      "profiles": {
+        "username": "katy_finnis",
+        "display_name": "Kathryn",
+        "avatar_url": null
+      },
+      "creators": null
+    }
+    """
+
+    private var blast: FeedRecommendation? {
+        try? JSONDecoder().decode(FeedRecommendation.self, from: Data(Self.blastJson.utf8))
+    }
+
     private static func childJson(id: String, title: String, type: String,
                                   image: String?) -> String {
         let imageField = image.map { "\"\($0)\"" } ?? "null"
@@ -384,10 +428,14 @@ struct CardLayoutHarness: View {
     /// blocks of JSON: only the id, the name and the note differ, and those
     /// are exactly what the stack has to show changing as you page through.
     private var bookStack: [FeedRecommendation] {
+        // Nov 29 — four, not three. Past three the last step out of the stack
+        // is "See all 4" rather than another lap, and three could never show
+        // that.
         let voices = [
             ("Menaal", "Furiously funny and then, without warning, very sad. I read it in two sittings."),
             ("JojoPH", "Took me a while to get into but so worth it by the end."),
-            ("gemmahitchens", "Menaal made me buy this and she was right.")
+            ("gemmahitchens", "Menaal made me buy this and she was right."),
+            ("lizzieeverard", "Read it on holiday in two days flat.")
         ]
         return voices.enumerated().compactMap { index, voice in
             let json = Self.bookJson
@@ -458,9 +506,19 @@ struct CardLayoutHarness: View {
                             presetChildren: listItems
                         )
                     }
+                    if let blast {
+                        // Its own colour, and the answer count in the pill
+                        // slot. presetBlastResponses because the harness has
+                        // no session to count request_comments with.
+                        RecommendationCardView(
+                            rec: blast, rexCount: 0, isOnMyList: false, wanters: [],
+                            onCommentTap: {},
+                            presetBlastResponses: 4
+                        )
+                    }
                     // Stacked reviews, option 1 — the strip underneath is
                     // drawn by the card, from what StackedFeedCard hands it.
-                    StackedFeedCard(recs: bookStack) { stacked, footer in
+                    StackedFeedCard(recs: bookStack, onSeeAll: { _ in }) { stacked, footer in
                         RecommendationCardView(
                             rec: stacked, rexCount: 3, isOnMyList: false, wanters: [],
                             onBookAuthorTap: { _ in },

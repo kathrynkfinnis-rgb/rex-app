@@ -5024,6 +5024,32 @@ final class RexAPI {
         return rows.reduce(into: [:]) { $0[$1.recommendation_id, default: 0] += 1 }
     }
 
+    /// Nov 29 — "I want to see how many responses have been submitted on a
+    /// blast."
+    ///
+    /// Same shape as fetchCommentCounts, against the table a blast's answers
+    /// actually live in. Takes bare request ids, not the feed's synthetic
+    /// "blast-<uuid>" — the caller strips the prefix, the way
+    /// myAnsweredBlastIds adds it.
+    func fetchBlastResponseCounts(requestIds: [String]) async throws -> [String: Int] {
+        guard !requestIds.isEmpty else { return [:] }
+        let token = try await validToken()
+        let list = requestIds.joined(separator: ",")
+        var components = URLComponents(url: baseURL.appendingPathComponent("/rest/v1/request_comments"), resolvingAgainstBaseURL: false)!
+        components.queryItems = [
+            URLQueryItem(name: "select", value: "request_id"),
+            URLQueryItem(name: "request_id", value: "in.(\(list))"),
+        ]
+        var request = URLRequest(url: components.url!)
+        request.setValue(anonKey, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, http.statusCode < 400 else { return [:] }
+        struct Row: Codable { let request_id: String }
+        let rows = (try? JSONDecoder().decode([Row].self, from: data)) ?? []
+        return rows.reduce(into: [:]) { $0[$1.request_id, default: 0] += 1 }
+    }
+
     /// Puts a Rex into one of your collections. This is the only path that
     /// writes saved_posts.list_id, which is how a hitlist_list gets contents.
     /// Sept 8 — section/sortOrder arrived with the saved_posts migration of

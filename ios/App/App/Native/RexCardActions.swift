@@ -77,8 +77,20 @@ struct RexCardActions: View {
         // the fight against the poster's name on the other end of the row,
         // which is what actually truncated first since Text compresses
         // before a Button's intrinsic icon size does.
-        VStack(alignment: .leading, spacing: RexSpacing.xs) {
-        HStack(spacing: RexSpacing.md) {
+        // Nov 29 — "icons should be aligned to the right of the card, and
+        // slightly closer together."
+        //
+        // They were neither, and for one reason: the "Liked by…" line below
+        // was pinned to maxWidth .infinity, so this block was as wide as that
+        // sentence and the icon row sat at its LEFT edge — a row of icons
+        // floating in from the right margin with a line of text sticking out
+        // past them underneath. Trailing alignment hangs both off the card's
+        // right edge, where the deck has them.
+        VStack(alignment: .trailing, spacing: RexSpacing.xs) {
+        // .sm rather than .md: "slightly closer together". Each icon still
+        // carries 6pt of padding either side, so the gap between two targets
+        // is 20pt, not 8.
+        HStack(spacing: RexSpacing.sm) {
             // Nov 22 — "can we remove the Rex icon to give more space to
             // the name, and then move the 'liked by' up a bit."
             //
@@ -135,9 +147,13 @@ struct RexCardActions: View {
                 icon: wanted ? "bookmark.fill" : "bookmark",
                 tint: wanted ? RexColor.primary : RexColor.mutedForeground,
                 count: 0,
-                label: wanted ? "Remove from my list" : "Save to my list",
-                activeLabel: "Saved",
-                isActive: wanted
+                // Nov 29 — "do not need to say 'saved' if the bookmark icon
+                // is filled, that is enough." It was there to answer "what
+                // does that tick mean?" from August, but that was a tick on a
+                // second, separate save control; a filled bookmark in the
+                // brand green next to four hollow outlines says it on its
+                // own, and the word was the widest thing in the row.
+                label: wanted ? "Remove from my list" : "Save to my list"
             ) {
                 Task { await toggleWant() }
             }
@@ -183,11 +199,11 @@ struct RexCardActions: View {
                     .font(RexFont.text(12))
                     .foregroundStyle(RexColor.mutedForeground)
                     .lineLimit(1)
-                    // Nov 22 — pinned to the leading edge. It was drifting
-                    // out to the right, because the row above is as wide as
-                    // the card and this inherited that width without saying
-                    // where in it to sit.
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // Nov 29 — no maxWidth. It used to claim the full width
+                    // and sit at the left of it, which is what pushed the
+                    // icon row off the card's right edge; see the VStack
+                    // above. It takes its own width now and the trailing
+                    // alignment puts it under the icons it belongs to.
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -216,8 +232,6 @@ struct RexCardActions: View {
         tint: Color,
         count: Int,
         label: String,
-        activeLabel: String? = nil,
-        isActive: Bool = false,
         perform: @escaping () -> Void
     ) -> some View {
         Button(action: perform) {
@@ -253,15 +267,7 @@ struct RexCardActions: View {
                     // the row can actually afford.
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
-                if isActive, let activeLabel {
-                    // Text wraps by default once an HStack runs short on
-                    // room — "Saved" was wrapping one letter per line. This
-                    // pins it to its natural single-line width instead.
-                    Text(activeLabel)
-                        .font(RexFont.text(11, weight: .medium))
-                        .foregroundStyle(tint)
-                        .fixedSize()
-                } else if count > 0 {
+                if count > 0 {
                     Text("\(count)")
                         .font(RexFont.text(11))
                         .foregroundStyle(RexColor.mutedForeground)

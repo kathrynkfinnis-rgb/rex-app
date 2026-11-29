@@ -52,6 +52,17 @@ enum RexColor {
     static let accent = Color(hex: "C79A3B")
     static let gold = Color(hex: "C79A3B")
 
+    /// Nov 29 — "blasts should be their own colour."
+    ///
+    /// A blast took the colour of whatever it was asking about, so a question
+    /// about a restaurant was sea green and read as a place somebody had been
+    /// to. It is not a category, it is a different kind of card, and the one
+    /// thing the ten category hues all share is that none of them is a clear
+    /// cyan: place is a muted sea green, book and podcast are blues on the
+    /// other side of it. This sits in the gap, loud enough for the card that
+    /// is asking you something.
+    static let blast = Color(hex: "1792B5")             // Cyan
+
     // Badges
     static let badgeBackground = Color(hex: "EEF1EC")
     static let badgeForeground = Color(hex: "4D6B56")  // Moss

@@ -60,6 +60,9 @@ struct RecommendationCardView: View {
     /// cached) by `loadChildren` below. It exists so the two cards that are
     /// made of other cards can be rendered without a signed-in session.
     var presetChildren: [FeedRecommendation]? = nil
+    /// How many answers a blast has, when the caller already knows — the
+    /// layout harness, which has no session to count with.
+    var presetBlastResponses: Int? = nil
 
     /// Nov 28 — "allow users to click on the thumbnail to enlarge it."
     ///
@@ -85,6 +88,9 @@ struct RecommendationCardView: View {
     /// draws nothing, the second draws nothing *and* leaves the count line
     /// off rather than claiming "0 items".
     @State private var loadedChildren: [FeedRecommendation]?
+    /// Nov 29 — "I want to see how many responses have been submitted on a
+    /// blast." nil until asked; 0 is a real answer and says so.
+    @State private var blastResponses: Int?
 
     private var category: RexCategory { RexCategory(rawType: rec.items?.type) }
 
@@ -126,10 +132,28 @@ struct RecommendationCardView: View {
         }
     }
 
-    private func loadChildren() async {
-        guard presetChildren == nil, let childSource else { return }
-        loadedChildren = await CardChildrenCache.shared.load(childSource)
+    /// The bare `requests.id` behind a blast card, or nil for anything else.
+    /// The feed carries it as "blast-<uuid>"; request_comments keys on the
+    /// uuid alone.
+    private var blastRequestId: String? {
+        guard rec.isBlast else { return nil }
+        return String(rec.id.dropFirst("blast-".count))
     }
+
+    /// What the card needs that the feed row doesn't already carry. One task
+    /// rather than three, so a card makes at most one extra round trip.
+    private func loadCardExtras() async {
+        if presetChildren == nil, let childSource {
+            loadedChildren = await CardChildrenCache.shared.load(childSource)
+        }
+        if let blastRequestId, presetBlastResponses == nil {
+            let counts = try? await RexAPI.shared
+                .fetchBlastResponseCounts(requestIds: [blastRequestId])
+            if let counts { blastResponses = counts[blastRequestId] ?? 0 }
+        }
+    }
+
+    private var blastResponseCount: Int? { presetBlastResponses ?? blastResponses }
 
     /// How much trailing space the title needs to clear for whatever sits
     /// in the top-right corner — the status label or rating, and the "…"
@@ -174,7 +198,17 @@ struct RecommendationCardView: View {
     /// The rail down the left edge, and the hairline round the rest: the
     /// category's own colour, softened to a pastel so it frames the card
     /// rather than competing with the photo inside it.
-    private var railColor: Color { category.tintColor.opacity(0.38) }
+    /// Nov 29 — "blasts should be their own colour."
+    ///
+    /// Every coloured thing on the card reads this rather than the category
+    /// directly: the strip, the frame, the pill. A blast is a question, not a
+    /// Rex of a place, and borrowing the place's green said the opposite.
+    /// What the strip still says in words is the category — the colour tells
+    /// you it is a blast, the word tells you what about, and the right-hand
+    /// end has said "Asking" all along.
+    private var accent: Color { rec.isBlast ? RexColor.blast : category.tintColor }
+
+    private var railColor: Color { accent.opacity(0.38) }
     /// How far the white card is sunk inside the coloured frame, and how round
     /// its own corners are. Both deliberately smaller than the outer radius so
     /// the inset reads as one card inside another rather than two edges that
@@ -574,7 +608,6 @@ struct RecommendationCardView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RexColor.card)
                 .clipShape(RoundedRectangle(cornerRadius: Self.innerRadius, style: .continuous))
-                .overlay(alignment: .topTrailing) { mapTab }
                 .padding(.horizontal, Self.inset)
                 .padding(.bottom, stackFooter == nil ? Self.inset : 0)
 
@@ -599,7 +632,7 @@ struct RecommendationCardView: View {
             .frame(maxWidth: .infinity)
             // One fetch per card for both the strip and the count above it,
             // so the two can never disagree about how many stops there are.
-            .task(id: rec.id) { await loadChildren() }
+            .task(id: rec.id) { await loadCardExtras() }
             .sheet(isPresented: $showingRexers) {
                 RexersSheetView(itemId: rec.item_id, itemTitle: item.title)
             }
@@ -673,17 +706,12 @@ struct RecommendationCardView: View {
                     // faces and "N want to try this". A lone "Wants to try"
                     // is now in the bar at the top.
                     if wanters.count > 1 { wantedByBadge }
-                } else if rec.isBlast {
-                    HStack(spacing: 4) {
-                        // Nov 23 — sparkles are the "made by a machine" icon
-                        // everywhere else on a phone, and a blast is the
-                        // opposite: a person asking their friends. Same swap
-                        // the Ask-friends card and the Other category made.
-                        Image(systemName: "megaphone").font(.system(size: 10))
-                        Text("Asking").font(RexFont.text(11, weight: .medium))
-                    }
-                    .foregroundStyle(RexColor.accent)
                 }
+                // Nov 29 — the gold "📢 Asking" chip that used to sit here is
+                // gone. The strip at the top of the card has said "Asking" on
+                // its right-hand end since the 28th, in the slot every other
+                // card uses for its stance, and the card is now in the blast
+                // colour besides. Three ways of saying the same word.
 
                 // Kept on a want card too. "You want to try it, and two
                 // friends have actually been" is a different sentence from
@@ -722,12 +750,12 @@ struct RecommendationCardView: View {
                         // joins them. "Hot" keeps the gold: that is a
                         // different thing being said, and it should not look
                         // like the ordinary case.
-                        .foregroundStyle(others >= 3 ? RexColor.accent : category.tintColor)
+                        .foregroundStyle(others >= 3 ? RexColor.accent : accent)
                         .padding(.horizontal, RexSpacing.sm)
                         .padding(.vertical, 4)
                         .background(others >= 3
                                     ? RexColor.accent.opacity(0.1)
-                                    : category.tintColor.opacity(0.14))
+                                    : accent.opacity(0.14))
                         .clipShape(Capsule())
                         .contentShape(Capsule())
                     }
@@ -883,7 +911,7 @@ struct RecommendationCardView: View {
             Spacer(minLength: 0)
             stance
         }
-        .foregroundStyle(category.tintColor)
+        .foregroundStyle(accent)
         .padding(.horizontal, 13)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -903,6 +931,19 @@ struct RecommendationCardView: View {
             stanceLabel(icon: "megaphone", text: "Asking")
         } else if rec.isWant {
             stanceLabel(icon: "bookmark", text: "Wants to try")
+        } else if rec.rating > 0 {
+            // Nov 29 — "Phoebe had rated this 100 so why is it just heart?"
+            //
+            // Because the rating badge used to ride on the thumbnail and came
+            // off with it on the 28th, and nothing took its place. A heart
+            // says the poster liked it; 💯 Obsessed says how much, which is
+            // the whole point of rating something. The heart is still what a
+            // Rex with no rating shows — plenty are posted unrated, and a
+            // blank corner would read as a card that failed to load.
+            // Not compact: the emoji alone is a rebus, and the strip has the
+            // room — "💯 Obsessed" is what the item page says, so the card
+            // and the page now agree.
+            RexRatingBadge(raw: rec.rating)
         } else {
             Image(systemName: "heart.fill")
                 .font(.system(size: 13))
@@ -910,54 +951,17 @@ struct RecommendationCardView: View {
         }
     }
 
-    /// Nov 28 — place card, option 3: "a small ‹ MAP tab on the right edge
-    /// hinting you can swipe left to see the map."
+    /// Nov 29 — "remove this button."
     ///
-    /// A tap, not a swipe. The card already carries a horizontal gesture —
-    /// swipe-to-remove — and a second one competing with it on the same axis
-    /// is exactly how #120 happened, where a drag on a photo took the card
-    /// off the feed instead of paging it. The tab reads the same and goes to
-    /// the same place; it just does not fight the gesture already there.
-    private var showsMapTab: Bool {
-        guard category == .place || category == .event else { return false }
-        guard let item = rec.items, item.lat != nil, item.lng != nil else { return false }
-        return onViewOnMap != nil
-    }
-
-    /// The tab hangs over the card's trailing edge at the review's height, so
-    /// the review has to stop short of it. Without this the last word of
-    /// every line runs underneath it — "Le Chevre" half under MAP, which is
-    /// exactly what the first build of this did.
-    private var mapTabReserve: CGFloat { showsMapTab ? 40 : 0 }
-
-    @ViewBuilder
-    private var mapTab: some View {
-        if showsMapTab, let item = rec.items, let onViewOnMap {
-            Button { onViewOnMap(rec.item_id) } label: {
-                VStack(spacing: 0) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 9, weight: .bold))
-                    Text("MAP")
-                        .font(.system(size: 11, weight: .bold))
-                        .tracking(0.4)
-                }
-                .foregroundStyle(category.tintColor)
-                .padding(.vertical, 7)
-                .padding(.horizontal, 6)
-                .background(railColor.opacity(0.55))
-                .clipShape(
-                    .rect(topLeadingRadius: 9, bottomLeadingRadius: 9,
-                          bottomTrailingRadius: 0, topTrailingRadius: 0)
-                )
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            // Level with the review, which is where the deck puts it — clear
-            // of the thumbnail above and the footer below.
-            .padding(.top, 108)
-            .accessibilityLabel("See \(item.title) on the map")
-        }
-    }
+    /// The ‹ MAP tab hung off the card's right edge at the review's height
+    /// (deck, place option 3: "hinting you can swipe left to see the map").
+    /// It went because the same card already carries "View on map" as the
+    /// pill under the title, so the tab was a second control to the same
+    /// place, sitting over the review and costing it 40pt of every line.
+    ///
+    /// Nothing is lost: the pill is the route, and the locality under the
+    /// title is still tappable for the same jump.
+    private var mapTabReserve: CGFloat { 0 }
 
     private func stanceLabel(icon: String, text: String) -> some View {
         HStack(spacing: 4) {
@@ -1097,7 +1101,27 @@ struct RecommendationCardView: View {
     /// a tap target, and every card in the deck shows exactly one.
     @ViewBuilder
     private func actionPill(item: RexItem) -> some View {
-        if category == .place || category == .event,
+        if rec.isBlast {
+            // Nov 29 — "I want to see how many responses have been submitted
+            // on a blast." A blast is the one card with no action row along
+            // the bottom (it is a question, not something to like or save),
+            // so until now the card said nothing at all about whether anyone
+            // had answered. This is the slot every other card keeps for its
+            // one action, and on a blast the action is reading the answers.
+            //
+            // Drawn only once the count is known: a pill that says "No
+            // answers yet" and then changes its mind is worse than one that
+            // arrives a beat late with the truth.
+            if let count = blastResponseCount {
+                pill(icon: "bubble.left.and.bubble.right",
+                     text: count == 0
+                        ? "No answers yet"
+                        : "\(count) \(count == 1 ? "answer" : "answers")") {
+                    onCommentTap?()
+                }
+                .disabled(onCommentTap == nil)
+            }
+        } else if category == .place || category == .event,
            item.lat != nil, item.lng != nil, let onViewOnMap {
             // Nov 28 — places lost their map strip (option 3), so this pill
             // and the MAP tab on the card's edge are now the two ways to it.
@@ -1136,7 +1160,7 @@ struct RecommendationCardView: View {
 
     private func pill(icon: String, text: String, tint: Color? = nil,
                       action: @escaping () -> Void) -> some View {
-        let colour = tint ?? category.tintColor
+        let colour = tint ?? accent
         return Button(action: action) {
             HStack(spacing: 5) {
                 Image(systemName: icon).font(.system(size: 11))
@@ -1350,15 +1374,18 @@ struct RecommendationCardView: View {
                     name: author.display_name ?? author.username,
                     size: 24
                 )
-                // Nov 28 — "avatar, name, time" on one line. They were stacked
-                // to buy width back for the icons; the pill slot under the
-                // heading took "Been? Rate it" off this row, which is where
-                // that width actually came from.
+                // Nov 29 — "move the time posted under the user name so [you]
+                // can always see enough of the name."
                 //
-                // The name truncates and the time does not: a long name
-                // shortening to "lizzieever…" keeps the icons where they are
-                // on every card, which is the thing stacking was protecting.
-                HStack(spacing: 4) {
+                // Build 115 put them side by side, on the theory that the
+                // pill slot had bought this row enough width. It had not: the
+                // time was pinned to its natural size and the name was the
+                // only thing left that could give, so it gave all of it —
+                // "gem…", "p", and on one card a bare "|" where a name should
+                // have been ("can't see user name anymore"). Stacked, the
+                // name has the whole column to itself and the row's width
+                // stops being a fight it can lose.
+                VStack(alignment: .leading, spacing: 1) {
                     Text(author.display_name ?? author.username)
                         .font(RexFont.text(13, weight: .medium))
                         .foregroundStyle(RexColor.foreground)
@@ -1366,8 +1393,8 @@ struct RecommendationCardView: View {
                         .truncationMode(.tail)
 
                     if !relativeTime.isEmpty {
-                        Text("\u{00B7} \(relativeTime)")
-                            .font(RexFont.text(11.5))
+                        Text(relativeTime)
+                            .font(RexFont.text(11))
                             .foregroundStyle(RexColor.mutedForeground)
                             .lineLimit(1)
                             .fixedSize()

@@ -61,6 +61,23 @@ enum RexHeaderMetrics {
     /// carry that 16 as well as the margin it wants, or the card sits four
     /// points from the screen edge and, once it grew, past it.
     static let thumbTrailing: CGFloat = 36
+
+    /// Nov 29 — "title shouldn't go over pic."
+    ///
+    /// How far the cover hangs below the band, and therefore how far into the
+    /// sheet the title has to start to clear it. Both bands are built so the
+    /// cover crosses the fold by the same amount — 24 + 164 − 150 on the
+    /// plain band, 99 + 164 − 225 on the photo one — so one number covers
+    /// both, and it is derived rather than typed so it survives the next time
+    /// the band is made tighter.
+    ///
+    /// Reserving trailing width instead was the other option, and it is the
+    /// wrong one here: the cover is 109 points wide and sits 20 from the
+    /// page's edge, so a title clearing it horizontally would have 129 points
+    /// taken off every line, and "WELL KNEADED + EARLSFIELD SANDWICH CLUB"
+    /// would wrap to four. Starting below it costs one gap, once.
+    static var coverOverhang: CGFloat { thumbTop + thumbHeight - bandHeight }
+    static var photoCoverOverhang: CGFloat { photoThumbTop + thumbHeight - photoBandHeight }
 }
 
 /// The curve that separates the painting from the page.

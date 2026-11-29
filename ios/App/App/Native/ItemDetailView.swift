@@ -820,7 +820,13 @@ struct ItemDetailView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 12)
+                // Nov 29 — "title shouldn't go over pic." The cover crosses
+                // the fold and hangs this far into the sheet, so the title's
+                // first line starts below it. 12 was not enough and the "+"
+                // of "WELL KNEADED + EARLSFIELD SANDWICH CLUB" was behind the
+                // artwork. The 6 is the VStack's own top padding, already
+                // spent; the 4 is air, so the two never touch.
+                .padding(.top, max(12, RexHeaderMetrics.coverOverhang - 6 + 4))
 
                 // The byline is the one place a voice belongs: an author, a
                 // cuisine and a neighbourhood, a year and a run of seasons.
@@ -881,50 +887,40 @@ struct ItemDetailView: View {
             // needed.
             ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: RexSpacing.md) {
-                if !recs.isEmpty {
-                    HStack(spacing: 6) {
-                        // Nov 28 — "remove the 3.0/5 rating on every card",
-                        // and "rating removed, so What friends say follows
-                        // straight on."
-                        //
-                        // The aggregate only. Each review keeps its own
-                        // badge, which is where the deck still shows one
-                        // ("👌 Rex" beside Menaal's name) — a score averaged
-                        // across three friends was the thing saying least per
-                        // line of the page.
-                        //
-                        // Ratings are still collected and still stored. This
-                        // is a display change; nothing about rating a Rex has
-                        // moved.
-
-                        // The count used to live here too; the row of faces
-                        // above now says it, and saying it twice is noise.
-
-                        // Google's own score has been stored on every place
-                        // picked from search since the beginning and has
-                        // never once been shown. Clearly marked as Google's,
-                        // so it can't be mistaken for what friends thought.
-                        if let googleRating = item.google_rating, googleRating > 0 {
-                            HStack(spacing: 3) {
-                                Image(systemName: "star.fill").font(.system(size: 9))
-                                Text(String(format: "%.1f", googleRating))
-                                    .font(.system(size: 12, weight: .semibold))
-                                if let count = item.google_rating_count, count > 0 {
-                                    Text("(\(count))").font(.system(size: 11))
-                                }
-                                Text("Google").font(.system(size: 10))
-                                    .lineLimit(1)
-                            }
-                            .foregroundStyle(RexColor.mutedForeground)
-                            .padding(.horizontal, RexSpacing.sm)
-                            .padding(.vertical, 4)
-                            .background(RexColor.badgeBackground)
-                            .clipShape(Capsule())
+                // Nov 29 — "these should be aligned to the left."
+                //
+                // They were indented by 24 points and nothing was in front of
+                // them. This used to be `if !recs.isEmpty { HStack { ... } }`
+                // wrapping the Google badge, so a place with friends' reviews
+                // but no Google score — most of them — drew an empty HStack
+                // of zero width, and the row still paid for the 12 points of
+                // spacing on either side of it and the Spacer. The guard is
+                // on the badge itself now, so when there is no badge there is
+                // nothing in the row before the buttons.
+                // Google's own score, where the place has one. A direct
+                // child of the row, with no wrapper and no Spacer after it:
+                // both were invisible when there was no score and both still
+                // cost the row their spacing, which is the 24 points the
+                // buttons were pushed in by. The row is a horizontal
+                // ScrollView, so a Spacer never pushed anything to the right
+                // edge in the first place.
+                if let googleRating = item.google_rating, googleRating > 0 {
+                    HStack(spacing: 3) {
+                        Image(systemName: "star.fill").font(.system(size: 9))
+                        Text(String(format: "%.1f", googleRating))
+                            .font(.system(size: 12, weight: .semibold))
+                        if let count = item.google_rating_count, count > 0 {
+                            Text("(\(count))").font(.system(size: 11))
                         }
+                        Text("Google").font(.system(size: 10))
+                            .lineLimit(1)
                     }
+                    .foregroundStyle(RexColor.mutedForeground)
+                    .padding(.horizontal, RexSpacing.sm)
+                    .padding(.vertical, 4)
+                    .background(RexColor.badgeBackground)
+                    .clipShape(Capsule())
                 }
-
-                Spacer(minLength: 0)
 
                 // Oct 12 — "include the website for restaurants and booking
                 // links as well, as per Google."
@@ -2427,8 +2423,16 @@ struct ItemDetailView: View {
                 articlesSection
             }
             .padding(.top, RexSpacing.lg)
+            // Nov 29 — "need margins in the Goodreads poll." This section was
+            // the only one on the page without them: "See on Goodreads" ran
+            // to both screen edges while "More by John Boyne" above it and
+            // the affiliate line below both sat inside the 16pt margin, so a
+            // card that is one of several read as a banner.
+            .padding(.horizontal, 16)
         } else {
-            articlesSection.padding(.top, RexSpacing.lg)
+            articlesSection
+                .padding(.top, RexSpacing.lg)
+                .padding(.horizontal, 16)
         }
     }
 
@@ -2812,20 +2816,44 @@ struct ItemDetailView: View {
     /// "Read more" it is still after the blurb it refers to, and still reads
     /// as an action on the book rather than on the person above it — which
     /// was the actual complaint that moved it.
+    /// Nov 29 — "on the book page we've lost the 'buy on Amazon' pill... we
+    /// should have the synopsis but over no more than 2 lines (with choice to
+    /// expand)."
+    ///
+    /// Lost because of the shape this had: the whole row, Amazon included,
+    /// sat inside `if let synopsis`, so a book the catalogue had no blurb for
+    /// — The Elements, among others — lost the buy link that had been on the
+    /// page since October along with the paragraph it happened to sit under.
+    /// The pill is about the book, not about the blurb, so it is drawn either
+    /// way now.
+    ///
+    /// Two lines, not three. Three was a paragraph you could skim and
+    /// therefore didn't need to expand, which made "Read more" decorative.
     @ViewBuilder
     private func blurbRow(item: RexItem) -> some View {
         let category = RexCategory(rawType: item.type)
-        let synopsis = details?.synopsis ?? item.summary
-        if let synopsis, !synopsis.isEmpty {
+        let synopsis = (details?.synopsis ?? item.summary).flatMap {
+            $0.isEmpty ? nil : $0
+        }
+        let amazonURL = RexOutboundLink.amazonSearch(
+            forTitle: item.title, subtitle: item.subtitle, category: category
+        )
+        if synopsis != nil || amazonURL != nil {
             VStack(alignment: .leading, spacing: 9) {
-                Text(synopsis)
-                    .font(RexFont.text(13.5))
-                    .foregroundStyle(RexColor.foreground.opacity(0.9))
-                    .lineLimit(synopsisExpanded ? nil : 3)
-                    .fixedSize(horizontal: false, vertical: true)
+                if let synopsis {
+                    Text(synopsis)
+                        .font(RexFont.text(13.5))
+                        .foregroundStyle(RexColor.foreground.opacity(0.9))
+                        .lineLimit(synopsisExpanded ? nil : 2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
 
                 HStack(spacing: RexSpacing.md) {
-                    if !synopsisExpanded, synopsis.count > 120 {
+                    // Two lines hold about 90 characters on a phone, so the
+                    // threshold comes down with the line limit — otherwise a
+                    // blurb of 100 characters is cut off with no way to see
+                    // the rest.
+                    if let synopsis, !synopsisExpanded, synopsis.count > 90 {
                         Button("Read more") {
                             withAnimation(.snappy) { synopsisExpanded = true }
                         }
@@ -2833,9 +2861,7 @@ struct ItemDetailView: View {
                         .foregroundStyle(RexColor.foreground)
                     }
                     Spacer(minLength: 0)
-                    if let amazonURL = RexOutboundLink.amazonSearch(
-                        forTitle: item.title, subtitle: item.subtitle, category: category
-                    ) {
+                    if let amazonURL {
                         RexOutboundLinkButton(url: amazonURL) {
                             HStack(spacing: 5) {
                                 Image(systemName: "cart").font(.system(size: 12))
@@ -2928,13 +2954,15 @@ struct ItemDetailView: View {
             }
         }
 
-        // Ours first — somebody chose those — then the catalogue's, which is
-        // usually finer-grained and worth having when nobody has chosen.
-        let chosen = splitGenres(item.genre)
-        let genres = chosen.isEmpty ? catalogueGenres : chosen
-        if !genres.isEmpty {
-            out.append(("Genre", genres.prefix(2).joined(separator: ", ")))
-        }
+        // Nov 29 — "I think we should remove genre." It was a whole row of
+        // the strip to say "Fiction", which is true of most of the books
+        // anybody Rexes and tells a reader nothing they would act on. The
+        // genres are still stored, still chosen at import, and still what the
+        // Explore shelves are built from; they are just not a fact worth a
+        // line on the page. `catalogueGenres` is what is left of the parse,
+        // deliberately unused, because dropping the branch that collects it
+        // would send film lengths and season counts into the wrong buckets.
+        _ = catalogueGenres
 
         return out.map { (label: $0.0, value: $0.1) }
     }

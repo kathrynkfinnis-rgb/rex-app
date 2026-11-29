@@ -731,25 +731,7 @@ struct FeedView: View {
                                 ticketReminderCard(reminder)
 
                               case .stack(let group):
-                                // The closure is handed whichever Rex is on
-                                // top, so the swipe, the tap and the "…"
-                                // follow the card you can see. Wiring them to
-                                // group[0] instead would mean tapping the
-                                // third review opened the first.
-                                StackedFeedCard(recs: group) { rec, footer in
-                                    SwipeIfMine(
-                                        rec: rec,
-                                        onTap: { open(rec) },
-                                        onDelete: { await deleteRex(rec) }
-                                    ) {
-                                        card(for: rec, footer: footer)
-                                            .modifier(EditableIfMine(
-                                                rec: rec,
-                                                onEdit: { activeSheet = .edit($0) },
-                                                onChanged: { Task { await loadFeed() } }
-                                            ))
-                                    }
-                                }
+                                stackCard(group)
 
                               case .rex(let rec):
                               // Swiping only offers to delete your own Rex.
@@ -1866,6 +1848,36 @@ struct FeedView: View {
     /// argument tipped that expression past what the type-checker would solve
     /// in reasonable time — the same thing that happened to the Add sheet's
     /// modifier chain and the comment row. Nothing about the card changed.
+    /// A stack of reviews of the same thing. Lifted out of the feed's body
+    /// for the same reason card(for:) was: adding the see-all closure tipped
+    /// that switch past what the type-checker would solve in reasonable time.
+    ///
+    /// The closure is handed whichever Rex is on top, so the swipe, the tap
+    /// and the "…" follow the card you can see. Wiring them to group[0]
+    /// instead would mean tapping the third review opened the first.
+    @ViewBuilder
+    private func stackCard(_ group: [FeedRecommendation]) -> some View {
+        StackedFeedCard(
+            recs: group,
+            // Past three, the last step out of the stack is the item's own
+            // page rather than another lap of it.
+            onSeeAll: { open($0) }
+        ) { rec, footer in
+            SwipeIfMine(
+                rec: rec,
+                onTap: { open(rec) },
+                onDelete: { await deleteRex(rec) }
+            ) {
+                card(for: rec, footer: footer)
+                    .modifier(EditableIfMine(
+                        rec: rec,
+                        onEdit: { activeSheet = .edit($0) },
+                        onChanged: { Task { await loadFeed() } }
+                    ))
+            }
+        }
+    }
+
     @ViewBuilder
     private func card(for rec: FeedRecommendation, footer: AnyView? = nil) -> some View {
         RecommendationCardView(
@@ -2171,9 +2183,28 @@ enum FeedRow: Identifiable {
 /// rather than staying pinned to the first.
 struct StackedFeedCard<Content: View>: View {
     let recs: [FeedRecommendation]
+    /// Nov 29 — "when there's more than 3 does it say see more to open up
+    /// page for that book." It does now; this is how it gets there. Declared
+    /// before `content` so the view still takes its card builder as a
+    /// trailing closure.
+    var onSeeAll: ((FeedRecommendation) -> Void)? = nil
     let content: (FeedRecommendation, AnyView?) -> Content
 
     @State private var index = 0
+
+    /// Past this many, paging through them one at a time in a feed card is
+    /// the wrong way to read them, and the item's own page — which lists
+    /// every review at once — is the right one. At three or fewer, wrapping
+    /// back round is less work than leaving the feed and coming back.
+    private var pageThreshold: Int { 3 }
+
+    private var offersSeeAll: Bool {
+        recs.count > pageThreshold && onSeeAll != nil
+    }
+
+    /// Only on the last one. Before that "Next review" is still the thing you
+    /// want, and two buttons in a 30pt strip is one too many.
+    private var atEnd: Bool { index == recs.count - 1 }
 
     private var current: FeedRecommendation { recs[min(index, recs.count - 1)] }
     private var tint: Color { RexCategory(rawType: current.items?.type).tintColor }
@@ -2198,17 +2229,32 @@ struct StackedFeedCard<Content: View>: View {
                 .foregroundStyle(tint)
                 .lineLimit(1)
             Spacer(minLength: 0)
+            // Nov 29 — "when there's more than 3 does it say see more to open
+            // up page for that book."
+            //
+            // At the end of a long stack, "Back to first" offers you another
+            // lap of the thing you have just read. Past three reviews the
+            // honest next step is the item's own page, where they are all
+            // listed at once and nothing has to be paged through.
+            let seeAll = offersSeeAll && atEnd
             Button {
-                withAnimation(.snappy) { index = (index + 1) % recs.count }
+                if seeAll {
+                    onSeeAll?(current)
+                } else {
+                    withAnimation(.snappy) { index = (index + 1) % recs.count }
+                }
             } label: {
                 HStack(spacing: 5) {
                     // Wraps round to the first rather than stopping dead on
                     // the last — a button that is sometimes a no-op reads as
                     // broken, and there is no "previous" to pair it with.
-                    Text(index == recs.count - 1 ? "Back to first" : "Next review")
+                    Text(seeAll
+                         ? "See all \(recs.count)"
+                         : (atEnd ? "Back to first" : "Next review"))
                         .font(RexFont.text(12, weight: .bold))
-                    Image(systemName: index == recs.count - 1
-                          ? "arrow.counterclockwise" : "chevron.right")
+                    Image(systemName: seeAll
+                          ? "arrow.up.right"
+                          : (atEnd ? "arrow.counterclockwise" : "chevron.right"))
                         .font(.system(size: 10, weight: .bold))
                 }
                 .foregroundStyle(tint)
@@ -2219,7 +2265,9 @@ struct StackedFeedCard<Content: View>: View {
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Show the next of \(recs.count) reviews")
+            .accessibilityLabel(seeAll
+                                ? "See all \(recs.count) reviews"
+                                : "Show the next of \(recs.count) reviews")
         }
     }
 }
