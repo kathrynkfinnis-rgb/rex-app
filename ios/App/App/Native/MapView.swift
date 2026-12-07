@@ -27,6 +27,8 @@ struct RexMapView: View {
     private enum MapSheet: Identifiable {
         case place(MapPlace)
         case tripSearch
+        /// Dec 6 — "I want to be able to search on the map for a place."
+        case placeSearch
         case newRex(RexSearchHit)
         /// Oct 14 — several places at one point, which no zoom can separate.
         case pickOne([MapPlace])
@@ -40,10 +42,11 @@ struct RexMapView: View {
         /// you asked for it from the sheet it replaces.
         case edit(FeedRecommendation)
 
-        init?(place: MapPlace?, tripSearch: Bool, hit: RexSearchHit?, stacked: [MapPlace], editing: FeedRecommendation?) {
+        init?(place: MapPlace?, tripSearch: Bool, placeSearch: Bool, hit: RexSearchHit?, stacked: [MapPlace], editing: FeedRecommendation?) {
             if let editing { self = .edit(editing) }
             else if let place { self = .place(place) }
             else if !stacked.isEmpty { self = .pickOne(stacked) }
+            else if placeSearch { self = .placeSearch }
             else if tripSearch { self = .tripSearch }
             else if let hit { self = .newRex(hit) }
             else { return nil }
@@ -53,6 +56,7 @@ struct RexMapView: View {
             switch self {
             case .place(let place): return "place-\(place.id)"
             case .tripSearch: return "tripSearch"
+            case .placeSearch: return "placeSearch"
             case .newRex(let hit): return "newRex-\(hit.id)"
             case .pickOne(let places): return "pickOne-" + places.map(\.id).joined(separator: "-")
             case .edit(let rec): return "edit-\(rec.id)"
@@ -64,7 +68,7 @@ struct RexMapView: View {
     /// Places sharing one point, offered as a list because zooming cannot
     /// pull them apart.
     @State private var stackedPlaces: [MapPlace] = []
-    /// See AppleMapView.fitToPlacesNonce.
+    /// See GoogleMapView.fitToPlacesNonce.
     @State private var tripFitNonce = 0
     @State private var userCoordinate: CLLocationCoordinate2D?
     @State private var areaName: String?
@@ -125,6 +129,12 @@ struct RexMapView: View {
     @State private var focusedTripPlaces: [MapPlace]?
     @State private var openTrip: TripRoute?
     @State private var showingTripSearch = false
+    @State private var showingPlaceSearch = false
+    /// A focus this screen raised itself — picking a place out of search.
+    /// Kept apart from the `focusRequest` the tab bar hands in, so one does
+    /// not overwrite the other, and merged at the point the map is built.
+    @State private var ownFocus: MapFocusRequest?
+    @State private var ownFocusNonce = 0
     /// The place being filed into a trip from its own pin.
     @State private var addingToTrip: MapPlace?
     /// Oct 3 — editing your own Rex straight from the map's place card. The
@@ -268,7 +278,19 @@ struct RexMapView: View {
             filter = nil
         } label: {
             HStack(spacing: 5) {
-                Circle().fill(color).frame(width: 7, height: 7)
+                // Dec 6 — "and repeat the icons here." The chips carried a
+                // 7-point dot in the sub-category's colour, which said what
+                // colour to look for but not what shape. The pins carry an
+                // icon as well as a colour, so the key that reads them should
+                // too — a fork and knife beside "Restaurant" is the same mark
+                // you are hunting for on the map, and colour alone was asking
+                // people to tell amber from gold.
+                Image(systemName: rexSubcategorySymbol(
+                    genre: name == "Event" ? nil : name,
+                    type: name == "Event" ? "event" : "place"
+                ))
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(color)
                 Text(name)
             }
             .font(RexFont.text(12.5, weight: .medium))
@@ -327,11 +349,11 @@ struct RexMapView: View {
             } else if showingList {
                 placesList
             } else {
-                AppleMapView(
+                GoogleMapView(
                     places: visiblePlaces,
                     center: center,
                     radiusMeters: radiusMeters,
-                    focusRequest: focusRequest,
+                    focusRequest: ownFocus ?? focusRequest,
                     onSelect: { selectedPlace = $0 },
                     onSelectMany: { stackedPlaces = $0 },
                     onLongPress: { coordinate in Task { await resolveLongPress(coordinate) } },
@@ -396,13 +418,14 @@ struct RexMapView: View {
         // "Follow a trip" and long-press-to-add-a-place were both losing to
         // the place sheet above them.
         .sheet(item: Binding(
-            get: { MapSheet(place: selectedPlace, tripSearch: showingTripSearch, hit: pendingPlaceHit, stacked: stackedPlaces, editing: editingRec) },
+            get: { MapSheet(place: selectedPlace, tripSearch: showingTripSearch, placeSearch: showingPlaceSearch, hit: pendingPlaceHit, stacked: stackedPlaces, editing: editingRec) },
             set: { next in
                 if next == nil {
                     selectedPlace = nil
                     stackedPlaces = []
                     placeSheetDetent = .fraction(0.5)
                     showingTripSearch = false
+                    showingPlaceSearch = false
                     pendingPlaceHit = nil
                     editingRec = nil
                 }
@@ -461,6 +484,22 @@ struct RexMapView: View {
                     }
                 }
                 .presentationDetents([.fraction(0.5), .large], selection: $placeSheetDetent)
+            case .placeSearch:
+                MapPlaceSearchView(places: places) { place in
+                    // Clear anything that could be hiding the very pin being
+                    // jumped to — the same guard focusOn uses.
+                    filter = nil
+                    subFilter = nil
+                    if tripFilter != nil { unfollowTrip() }
+                    ownFocusNonce += 1
+                    // Goes through the focus path rather than just moving the
+                    // camera, so the pin is pulled out of its cluster and
+                    // drawn with its ring. Finding the place you searched for
+                    // and then having to work out which pin it is would be
+                    // the 29 November complaint all over again.
+                    ownFocus = MapFocusRequest(itemId: place.id, nonce: ownFocusNonce)
+                    selectedPlace = place
+                }
             case .tripSearch:
                 TripSearchView(onSelect: { id, title in followTrip(id: id, title: title) })
             case .newRex(let hit):
@@ -500,7 +539,7 @@ struct RexMapView: View {
         personFilter = nil
         Task {
             focusedTripPlaces = (try? await RexAPI.shared.fetchMapPlaces(forTrip: id, tripName: title)) ?? []
-            // Frame every stop once they've arrived — see AppleMapView.
+            // Frame every stop once they've arrived — see GoogleMapView.
             tripFitNonce += 1
         }
     }
@@ -634,26 +673,56 @@ struct RexMapView: View {
                 // The trip chip row on the map itself doesn't scale once
                 // there are many trips — this is the dedicated search/browse
                 // screen instead.
-                Button {
-                    showingTripSearch = true
-                } label: {
-                    HStack(spacing: RexSpacing.sm) {
-                        Image(systemName: "magnifyingglass").font(.system(size: 11))
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                        Text("Looking for a trip?")
-                            .font(RexFont.text(13, weight: .medium))
-                        Spacer()
-                        Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+                // Dec 2 — "I want to be able to search on the map for a
+                // place", and "this bar is weirdly fat".
+                //
+                // Both are this row. It searched trips and only trips, while
+                // sitting across the top of a screen covered in places, which
+                // is why somebody looking for one typed nothing into it. And
+                // it was 58 points tall because the magnifying glass carried
+                // `.frame(minHeight: 44)` — a tap target on a glyph inside a
+                // button that was already the target, so the 44 bought
+                // nothing and cost the row 25 points of height.
+                //
+                // Two controls now, each saying what it does: the long one
+                // searches the places on the map, the suitcase still goes to
+                // trips.
+                HStack(spacing: RexSpacing.sm) {
+                    Button {
+                        showingPlaceSearch = true
+                    } label: {
+                        HStack(spacing: RexSpacing.sm) {
+                            Image(systemName: "magnifyingglass").font(.system(size: 11))
+                            Text("Search for a place")
+                                .font(RexFont.text(13, weight: .medium))
+                            Spacer()
+                        }
+                        .foregroundStyle(RexColor.mutedForeground)
+                        .padding(.horizontal, RexSpacing.sm + 2)
+                        .padding(.vertical, 10)
+                        .background(RexColor.card)
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(RexColor.border, lineWidth: 1))
+                        .contentShape(Capsule())
                     }
-                    .foregroundStyle(RexColor.mutedForeground)
-                    .padding(.horizontal, RexSpacing.sm + 2)
-                    .padding(.vertical, 7)
-                    .background(RexColor.card)
-                    .clipShape(Capsule())
-                    .overlay(Capsule().stroke(RexColor.border, lineWidth: 1))
+                    .buttonStyle(.plain)
+
+                    Button {
+                        showingTripSearch = true
+                    } label: {
+                        Image(systemName: "suitcase.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(RexColor.mutedForeground)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .background(RexColor.card)
+                            .clipShape(Capsule())
+                            .overlay(Capsule().stroke(RexColor.border, lineWidth: 1))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Find a trip")
                 }
-                .buttonStyle(.plain)
             }
 
             // Oct 7 — "I'm in 74 and I can't see the chip to update the
@@ -675,9 +744,10 @@ struct RexMapView: View {
             if isAdmin, pinlessCount >= 20 {
                 NavigationLink(value: PlacesWithoutPinRoute()) {
                     HStack(spacing: RexSpacing.sm) {
+                        // Same 44-in-a-row bug as the search bar above it:
+                        // the row is the button, so the glyph's own frame was
+                        // only ever making this 25 points taller.
                         Image(systemName: "mappin.slash").font(.system(size: 11))
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
                         Text("\(pinlessCount) \(pinlessCount == 1 ? "place isn't" : "places aren't") on the map")
                             .font(RexFont.text(13, weight: .medium))
                         Spacer()
@@ -685,7 +755,7 @@ struct RexMapView: View {
                     }
                     .foregroundStyle(RexColor.mutedForeground)
                     .padding(.horizontal, RexSpacing.sm + 2)
-                    .padding(.vertical, 7)
+                    .padding(.vertical, 10)
                     .background(RexColor.card)
                     .clipShape(Capsule())
                     .overlay(Capsule().stroke(RexColor.border, lineWidth: 1))
@@ -1100,8 +1170,6 @@ struct RexMapView: View {
                         } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: "suitcase.fill").font(.system(size: 11))
-                                .frame(minHeight: 44)
-                                .contentShape(Rectangle())
                                 Text(trip.title)
                                     .font(RexFont.text(13, weight: .semibold))
                                     .lineLimit(1)
@@ -1459,6 +1527,18 @@ struct RexMapView: View {
 
                 }
                 .padding(RexSpacing.page)
+                // Nov 29 — "tiny overlap on screen for map view when you
+                // click on a pin before expanding it" (Gemma, on a 14).
+                //
+                // moreBelowBar paints a 14-point fade ABOVE itself, offset
+                // outside its own bounds, so the content above appears to
+                // continue under it. safeAreaInset reserves the bar's height
+                // but knows nothing about that overhang, so the last thing in
+                // the sheet sat in the faded strip and its bottom edge was
+                // half-washed out — which on a shorter phone, where the
+                // resting detent leaves less room, is where the content tends
+                // to land. This is that overhang, given back.
+                .padding(.bottom, 14)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .task(id: place.id) { await loadSheetItem(place) }

@@ -61,10 +61,19 @@ struct ItineraryViewToggle: View {
         Button {
             withAnimation(.snappy) { action() }
         } label: {
-            HStack(spacing: 5) {
-                Image(systemName: systemImage).font(.system(size: 11, weight: .semibold))
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+            HStack(spacing: 4) {
+                // Nov 29 — "spacing of three way pill box is a little tight
+                // here on iPhone" (Gemma, on a 14).
+                //
+                // The glyph carried `.frame(minHeight: 44)` inside a segment
+                // fixed at 34 — a tap target on an icon inside a button that
+                // was already the target. A 44-point box in a 34-point row
+                // does not shrink; it overflows, and on a narrower phone that
+                // is what pushed "Expanded" under the pill sitting next to
+                // it. The segment is the target and says so with
+                // contentShape; the icon just needs to be an icon.
+                Image(systemName: systemImage)
+                    .font(.system(size: 11, weight: .semibold))
                 // Oct 18 — three segments do not fit two words at full size,
                 // and "Expanded" was wrapping to "Expande / d" the moment the
                 // map appeared. One line, shrunk a little if it has to be,
@@ -75,6 +84,7 @@ struct ItineraryViewToggle: View {
                     .minimumScaleFactor(0.75)
             }
             .foregroundStyle(selected ? RexColor.primaryForeground : RexColor.mutedForeground)
+            .padding(.horizontal, 6)
             .frame(maxWidth: .infinity)
             .frame(height: 34)
             .background(selected ? RexColor.primary : .clear)

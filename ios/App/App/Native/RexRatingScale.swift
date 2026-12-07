@@ -158,7 +158,18 @@ struct RexRatingBadge: View {
 }
 
 /// Several people's ratings on the same thing, averaged in tier-space and
-/// shown out of 5 — "3.4/5" rather than picking a single winning tier.
+/// shown as the tier that average lands nearest.
+///
+/// Dec 3 — "remove the 4.75/5" (Phoebe), circling it on the map's place
+/// sheet. It read as a score out of five, which Rex does not have and has
+/// never asked anybody for: people pick 👌 Rex, ❤️ Loved or 💯 Obsessed, and
+/// turning three of those into "4.7" invents a precision nobody entered and
+/// borrows a scale from every other review app. The same call was made on the
+/// feed cards in September — "remove the 3.0/5 rating on every card" — and
+/// this was the last place it survived.
+///
+/// The emoji stays, because that IS the rating: it says what the group
+/// thought in the vocabulary they actually used.
 struct RexRatingAverageBadge: View {
     let ratings: [Double]
 
@@ -168,7 +179,7 @@ struct RexRatingAverageBadge: View {
             let nearest = RexRatingTier(rawValue: nearestRaw) ?? .rex
             HStack(spacing: 4) {
                 Text(nearest.emoji).font(.system(size: 14))
-                Text(String(format: "%.1f/5", avg))
+                Text(nearest.label)
                     .font(RexFont.text(14, weight: .semibold))
                     .foregroundStyle(RexColor.foreground)
             }

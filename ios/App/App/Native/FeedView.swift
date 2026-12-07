@@ -2218,7 +2218,10 @@ struct StackedFeedCard<Content: View>: View {
             // Capped. Nine dots is not a count anybody reads, and the
             // sentence beside them says the number anyway.
             HStack(spacing: 4) {
-                ForEach(0..<min(recs.count, 6), id: \.self) { dot in
+                // Five, not six — the back button below needs the width more
+                // than a sixth dot does, and past five the sentence beside
+                // them is what anybody actually reads.
+                ForEach(0..<min(recs.count, 5), id: \.self) { dot in
                     Capsule()
                         .fill(tint.opacity(dot == index ? 1 : 0.3))
                         .frame(width: dot == index ? 16 : 6, height: 6)
@@ -2228,7 +2231,33 @@ struct StackedFeedCard<Content: View>: View {
                 .font(RexFont.text(12))
                 .foregroundStyle(tint)
                 .lineLimit(1)
+                .minimumScaleFactor(0.85)
             Spacer(minLength: 0)
+
+            // Dec 1 — "I want to be able to scroll backwards on these reviews
+            // as well."
+            //
+            // The note on the forward button used to say there was no
+            // "previous" to pair it with, which was true and was the problem:
+            // getting to the fourth of ten reviews and wanting the third
+            // meant going round all ten. It appears only once there is
+            // something behind you, so the strip stays one button wide on the
+            // first review, which is where most cards sit.
+            if index > 0 {
+                Button {
+                    withAnimation(.snappy) { index -= 1 }
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(tint)
+                        .frame(width: 30, height: 30)
+                        .background(RexColor.card, in: Circle())
+                        .overlay(Circle().stroke(tint.opacity(0.5), lineWidth: 1))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Show the previous review")
+            }
             // Nov 29 — "when there's more than 3 does it say see more to open
             // up page for that book."
             //
@@ -2247,7 +2276,9 @@ struct StackedFeedCard<Content: View>: View {
                 HStack(spacing: 5) {
                     // Wraps round to the first rather than stopping dead on
                     // the last — a button that is sometimes a no-op reads as
-                    // broken, and there is no "previous" to pair it with.
+                    // broken. It keeps wrapping now that a back button exists
+                    // beside it, because at the end of a short stack another
+                    // lap is still a more useful offer than a dead control.
                     Text(seeAll
                          ? "See all \(recs.count)"
                          : (atEnd ? "Back to first" : "Next review"))

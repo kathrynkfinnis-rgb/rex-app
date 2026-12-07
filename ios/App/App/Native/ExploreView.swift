@@ -299,8 +299,6 @@ struct ExploreView: View {
             NavigationLink(value: PlacesWithoutPinRoute()) {
                 HStack(spacing: RexSpacing.sm) {
                     Image(systemName: "mappin.slash").font(.system(size: 13))
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
                     Text("\(pinlessCount) \(pinlessCount == 1 ? "place isn't" : "places aren't") on the map")
                         .font(RexFont.text(14))
                     Spacer(minLength: 0)

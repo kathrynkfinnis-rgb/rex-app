@@ -344,9 +344,17 @@ struct RecipeEditorView: View {
                 items.wrappedValue.append("")
             } label: {
                 HStack(spacing: 4) {
+                    // Nov 27 — "recipe now way too spaced out. Revert to old
+                    // spacing" (Phoebe).
+                    //
+                    // This "+" carried `.frame(minHeight: 44)`: a tap target
+                    // drawn on an 11-point glyph sitting inside a button that
+                    // was already the target. It bought nothing and made every
+                    // Add row 44 points tall in a column of 20-point ones,
+                    // which is most of what "too spaced out" was. The same
+                    // mistake was in seven rows across the app and they all
+                    // came out together.
                     Image(systemName: "plus").font(.system(size: 11))
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
                     Text("Add").font(RexFont.text(13))
                 }
                 .foregroundStyle(RexColor.mutedForeground)

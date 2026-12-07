@@ -52,6 +52,17 @@ struct WishListCategoryView: View {
     /// the feed's own subcategory row, just scoped to what's actually saved
     /// here rather than the whole feed.
     @State private var subFilter: String?
+    /// Dec 2 — "I want to be able to see this view on a map."
+    ///
+    /// Lists and collections have had a Map segment since 14 October; the
+    /// saved list never got one, which is odd given it is the screen most
+    /// likely to be read as a shape — twelve places you mean to get to, and
+    /// the useful question is which of them are near each other.
+    ///
+    /// Not remembered between visits, for the same reason the list's own
+    /// toggle isn't: whether you want the map is a question about what you
+    /// are looking at now, not a habit.
+    @State private var mapped = false
 
     private var availableSubcategories: [String] {
         var set = Set<String>()
@@ -64,6 +75,33 @@ struct WishListCategoryView: View {
     private var visibleWants: [WantRow] {
         guard let subFilter else { return wants }
         return wants.filter { splitGenres($0.items?.genre).contains(subFilter) }
+    }
+
+    /// The saved places that can actually go on a map. Books and films
+    /// cannot, and neither can a place Google never gave us a pin for, so the
+    /// toggle only appears when there is something to show.
+    private var mappablePlaces: [MapPlace] {
+        var seen = Set<String>()
+        return visibleWants.compactMap { want -> MapPlace? in
+            guard let item = want.items,
+                  ["place", "event"].contains(item.type),
+                  let lat = item.lat, let lng = item.lng,
+                  seen.insert(item.id).inserted
+            else { return nil }
+            return MapPlace(
+                id: item.id, title: item.title, subtitle: item.subtitle,
+                type: item.type, genre: item.genre, address: item.address,
+                lat: lat, lng: lng, image_url: item.image_url,
+                // A want is not a recommendation — nobody has been yet — but
+                // MapPlace needs one row to draw a pin, so this carries the
+                // want's own id and no rating. rating 0 is what the schema
+                // uses for "not rated", per migration 20260815095959.
+                recommendations: [MapRecStub(
+                    id: want.id, rating: 0, user_id: "",
+                    trip_id: nil, profiles: nil
+                )]
+            )
+        }
     }
 
     private var title: String {
@@ -109,6 +147,27 @@ struct WishListCategoryView: View {
                         }
                         .padding(.bottom, RexSpacing.xs)
                     }
+
+                    // Dec 2 — "I want to be able to see this view on a map."
+                    // Offered only where there is something to put on one, so
+                    // Books to read never grows a button that can only
+                    // disappoint — the same rule the list's own toggle uses.
+                    if !mappablePlaces.isEmpty {
+                        Picker("", selection: $mapped) {
+                            Text("List").tag(false)
+                            Text("Map").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        .padding(.bottom, RexSpacing.xs)
+                    }
+
+                    if mapped, !mappablePlaces.isEmpty {
+                        ListMapSection(
+                            suppliedPlaces: mappablePlaces,
+                            listName: title,
+                            height: 460
+                        )
+                    } else {
                     if visibleWants.isEmpty {
                         Text("Nothing matches that filter.")
                             .font(RexFont.text(13))
@@ -248,6 +307,7 @@ struct WishListCategoryView: View {
                             }
                         }
                     }
+                    } // end of the list branch; the map is the other one
                 }
 
                 // Only where the carts above actually appear — a wish list of
