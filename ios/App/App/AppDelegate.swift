@@ -1,5 +1,6 @@
 import UIKit
 import Capacitor
+import GoogleMaps
 
 
 @UIApplicationMain
@@ -24,13 +25,44 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             diskCapacity: 300 * 1024 * 1024
         )
 
-        // Sept 29 — the Google Maps SDK is no longer initialised. Nothing
-        // creates a GMSMapView since the map moved to MapKit (see
-        // AppleMapView), and keying the SDK is what starts a Dynamic Maps
-        // billing relationship. Google is still used for place search, but
-        // that goes over REST with its own key and header — it never touched
-        // GMSServices. The package can come out of the project entirely for
-        // the app-size saving whenever someone's in Xcode.
+        // Dec 6 — the map is Google's again, so the SDK is keyed again.
+        //
+        // The 29 September note that stood here said keying the SDK "is what
+        // starts a Dynamic Maps billing relationship". That was wrong, and it
+        // is the reason the map stayed on MapKit for ten weeks. Google bills
+        // the Dynamic Maps SKU for a map load that uses a MAP ID — their
+        // cloud-customization page says so in as many words — and the plain
+        // Maps SDK SKU, which is what a keyed GMSMapView without a map ID
+        // draws from, carries a free usage cap of "Unlimited". Calling
+        // provideAPIKey costs nothing. Rex therefore styles the map with
+        // GMSMapStyle from a JSON string, locally, and holds no map ID: see
+        // GoogleMapView.applyStyle, which is the one line standing between
+        // this map and $7 per thousand loads.
+        //
+        // What WAS right in September is that Static Maps cost real money —
+        // one billed request per card per scroll. Those tiles are not coming
+        // back; they are still drawn on the device by RexMapSnapshot.
+        //
+        // Oct 17's rule applies here exactly as it does to Places: a debug
+        // build gets the development project's key, and when there isn't one
+        // it gets nothing rather than falling back to production. An unkeyed
+        // GMSMapView draws a watermarked grey grid, which is a loud, free
+        // failure — and far better than a silent, billable success against
+        // the live project while somebody is developing.
+        #if DEBUG
+        let mapsKey = Bundle.main.object(forInfoDictionaryKey: "GMSApiKeyDebug") as? String ?? ""
+        if mapsKey.hasPrefix("AIza") {
+            let accepted = GMSServices.provideAPIKey(mapsKey)
+            NSLog("REXMAPS provideAPIKey accepted=\(accepted) key=\(mapsKey.prefix(12)) sdk=\(GMSServices.sdkLongVersion())")
+        } else {
+            NSLog("REXMAPS no development key configured — map will be blank, deliberately")
+        }
+        #else
+        if let mapsKey = Bundle.main.object(forInfoDictionaryKey: "GMSApiKey") as? String,
+           !mapsKey.isEmpty {
+            GMSServices.provideAPIKey(mapsKey)
+        }
+        #endif
 
         // Oct 5 — "when I click on a push notification, it takes you to the
         // feed not the notification." Nothing was listening: the app

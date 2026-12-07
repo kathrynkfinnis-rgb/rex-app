@@ -25,9 +25,16 @@
 	<!-- Oct 17: the key Debug builds use. Its own Google Cloud project,
 	     its own quota, so development can never spend production money.
 	     Left as a placeholder on purpose — a debug build with no dev key
-	     makes no Google calls at all rather than falling back. -->
+	     makes no Google calls at all rather than falling back.
+
+	     Dec 6: replaced. The previous key's project had Maps SDK for iOS
+	     enabled and the key itself restricted to three other APIs, so the
+	     map drew nothing and said nothing — the SDK asks clients4 once and
+	     quietly gives up rather than requesting tiles it knows it cannot
+	     have. This key is restricted to Maps SDK for iOS, Places API (New)
+	     and Geocoding API, which is all a debug build calls. -->
 	<key>GMSApiKeyDebug</key>
-	<string>AIzaSyBDmBb_UWyo2uDBo5cQxj16__6G_wK3Syo</string>
+	<string>AIzaSyAZdVEtlVloWzYNpq0t6PpraZv-dcKg3Og</string>
 	<key>GMSApiKey</key>
 	<string>AIzaSyDl2PCHjjKbAje0C-NjJNkb-AKn5LwAtGU</string>
 	<!-- Oct 21 — emptied, not removed. The key was deleted at Google, and

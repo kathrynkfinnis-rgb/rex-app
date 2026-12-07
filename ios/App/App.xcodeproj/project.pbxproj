@@ -80,6 +80,9 @@
 		FEED09C10000000000000000 /* TalkToRexView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED09C00000000000000000 /* TalkToRexView.swift */; };
 		FEED09B10000000000000000 /* AskRex.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED09B00000000000000000 /* AskRex.swift */; };
 		FEED09A10000000000000000 /* RexMapSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED09A00000000000000000 /* RexMapSnapshot.swift */; };
+		FEED19810000000000000000 /* MapPlaceSearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED19800000000000000000 /* MapPlaceSearchView.swift */; };
+		FEED19710000000000000000 /* RexMapMarkerArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED19700000000000000000 /* RexMapMarkerArt.swift */; };
+		FEED19610000000000000000 /* GoogleMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED19600000000000000000 /* GoogleMapView.swift */; };
 		FEED19510000000000000000 /* RexMapClustering.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED19500000000000000000 /* RexMapClustering.swift */; };
 		FEED059B0000000000000000 /* FriendTagPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED059A0000000000000000 /* FriendTagPickerView.swift */; };
 		FEED060B0000000000000000 /* NotificationPreferencesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED060A0000000000000000 /* NotificationPreferencesView.swift */; };
@@ -207,6 +210,9 @@
 		FEED09C00000000000000000 /* TalkToRexView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TalkToRexView.swift; sourceTree = "<group>"; };
 		FEED09B00000000000000000 /* AskRex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AskRex.swift; sourceTree = "<group>"; };
 		FEED09A00000000000000000 /* RexMapSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RexMapSnapshot.swift; sourceTree = "<group>"; };
+		FEED19800000000000000000 /* MapPlaceSearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapPlaceSearchView.swift; sourceTree = "<group>"; };
+		FEED19700000000000000000 /* RexMapMarkerArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RexMapMarkerArt.swift; sourceTree = "<group>"; };
+		FEED19600000000000000000 /* GoogleMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleMapView.swift; sourceTree = "<group>"; };
 		FEED19500000000000000000 /* RexMapClustering.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RexMapClustering.swift; sourceTree = "<group>"; };
 		FEED059A0000000000000000 /* FriendTagPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FriendTagPickerView.swift; sourceTree = "<group>"; };
 		FEED060A0000000000000000 /* NotificationPreferencesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationPreferencesView.swift; sourceTree = "<group>"; };
@@ -372,6 +378,9 @@
 				FEED09C00000000000000000 /* TalkToRexView.swift */,
 				FEED09B00000000000000000 /* AskRex.swift */,
 				FEED09A00000000000000000 /* RexMapSnapshot.swift */,
+				FEED19800000000000000000 /* MapPlaceSearchView.swift */,
+				FEED19700000000000000000 /* RexMapMarkerArt.swift */,
+				FEED19600000000000000000 /* GoogleMapView.swift */,
 				FEED19500000000000000000 /* RexMapClustering.swift */,
 				FEED059A0000000000000000 /* FriendTagPickerView.swift */,
 				FEED060A0000000000000000 /* NotificationPreferencesView.swift */,
@@ -571,6 +580,9 @@
 				FEED09C10000000000000000 /* TalkToRexView.swift in Sources */,
 				FEED09B10000000000000000 /* AskRex.swift in Sources */,
 				FEED09A10000000000000000 /* RexMapSnapshot.swift in Sources */,
+				FEED19810000000000000000 /* MapPlaceSearchView.swift in Sources */,
+				FEED19710000000000000000 /* RexMapMarkerArt.swift in Sources */,
+				FEED19610000000000000000 /* GoogleMapView.swift in Sources */,
 				FEED19510000000000000000 /* RexMapClustering.swift in Sources */,
 				FEED059B0000000000000000 /* FriendTagPickerView.swift in Sources */,
 				FEED060B0000000000000000 /* NotificationPreferencesView.swift in Sources */,
@@ -821,7 +833,7 @@
 			repositoryURL = "https://github.com/googlemaps/ios-maps-sdk";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 9.0.0;
+				minimumVersion = 11.0.0;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
