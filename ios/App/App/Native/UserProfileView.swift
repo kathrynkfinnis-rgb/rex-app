@@ -627,8 +627,6 @@ struct UserProfileView: View {
                         HStack(spacing: 3) {
                             Text("Look inside")
                             Image(systemName: "chevron.right").font(.system(size: 8, weight: .semibold))
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
                         }
                         .font(RexFont.text(11, weight: .semibold))
                         .foregroundStyle(RexColor.primary)
@@ -738,5 +736,38 @@ struct UserProfileView: View {
         }
         .padding(RexSpacing.xxl)
         .frame(maxWidth: .infinity)
+    }
+}
+
+/// Dec 6 — "my friends aren't able to open my collections from my profile
+/// page."
+///
+/// This is 19 November again. A NavigationLink only resolves against a
+/// destination registered in the stack it is pushed into, so a link whose
+/// type is missing there does nothing at all: no error, no animation, no
+/// clue. That was found in FeedView and MainTabView and fixed in both — and
+/// the note left behind said the rule out loud, "anywhere UserProfileRoute is
+/// registered, CollectionRoute has to be too". It was a rule in a comment,
+/// which is a rule nothing enforces, and four other stacks push a profile:
+/// the comments sheet, the likers sheet, onboarding, and your own Profile
+/// tab. From any of those, a friend's collections were dead. So were their
+/// ranked library, their trips and every item on the page.
+///
+/// A comment could not keep the two in step, so this does. Anywhere a profile
+/// can be opened, call this instead of registering UserProfileRoute by hand,
+/// and the four things a profile can push come with it.
+///
+/// Only for stacks that do not already register these types themselves —
+/// registering the same type twice in one stack is undefined. ProfileView
+/// already has String and TripRoute of its own, so it adds the other two
+/// rather than using this.
+extension View {
+    func rexProfileDestinations() -> some View {
+        self
+            .navigationDestination(for: UserProfileRoute.self) { UserProfileView(route: $0) }
+            .navigationDestination(for: CollectionRoute.self) { CollectionDetailView(route: $0) }
+            .navigationDestination(for: RankedLibraryRoute.self) { RankedLibraryView(route: $0) }
+            .navigationDestination(for: TripRoute.self) { TripDetailView(route: $0) }
+            .navigationDestination(for: String.self) { ItemDetailView(itemId: $0) }
     }
 }

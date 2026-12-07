@@ -351,7 +351,7 @@ struct LikesCommentsView: View {
                 .background(RexColor.background.ignoresSafeArea())
                 .navigationTitle(likeCount == 1 ? "1 like" : "\(likeCount) likes")
                 .navigationBarTitleDisplayMode(.inline)
-                .navigationDestination(for: UserProfileRoute.self) { UserProfileView(route: $0) }
+                .rexProfileDestinations()
             }
             .presentationDetents([.medium, .large])
             .tint(RexColor.primary)
@@ -504,10 +504,47 @@ struct LikesCommentsView: View {
                             .font(RexFont.text(11.5, weight: .semibold))
                             .foregroundStyle(RexColor.mutedForeground)
                             .padding(.vertical, 6)
-                            .padding(.trailing, RexSpacing.lg)
+                            .padding(.trailing, RexSpacing.md)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+
+                    // Dec 5 — "you should be able to edit your comments to go
+                    // back and change them" (Phoebe).
+                    //
+                    // You could. Edit and Delete have been on your own
+                    // comments since 17 September — behind a long press, in
+                    // the context menu below, which is where the app puts
+                    // "things you can do to this" and which nobody has ever
+                    // found here. This is the second time the same gap has
+                    // been reported as a missing feature: 7 November's "you
+                    // also can't delete or edit comments" was the blast
+                    // version, and that one really was missing, so wiring the
+                    // API looked like the whole answer. It wasn't.
+                    //
+                    // A control you can see, next to the one visible action
+                    // the row already has. The long press stays for anyone
+                    // who has learned it.
+                    if comment.user_id == RexAPI.shared.currentUserId, editingId == nil {
+                        Menu {
+                            Button {
+                                editDraft = comment.body
+                                editingId = comment.id
+                                editFocused = true
+                            } label: { Label("Edit", systemImage: "pencil") }
+                            Button(role: .destructive) {
+                                pendingDelete = comment
+                            } label: { Label("Delete", systemImage: "trash") }
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(RexColor.mutedForeground)
+                                .padding(.vertical, 6)
+                                .padding(.trailing, RexSpacing.lg)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Edit or delete your comment")
+                    }
                 }
             }
             Spacer(minLength: 0)

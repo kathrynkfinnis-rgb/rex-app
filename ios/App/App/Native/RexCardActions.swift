@@ -450,7 +450,7 @@ struct LikersSheetView: View {
             .background(RexColor.background.ignoresSafeArea())
             .navigationTitle(likers.count == 1 ? "1 like" : "\(likers.count) likes")
             .navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(for: UserProfileRoute.self) { UserProfileView(route: $0) }
+            .rexProfileDestinations()
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }

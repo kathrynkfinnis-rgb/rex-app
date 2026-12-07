@@ -267,6 +267,12 @@ struct ProfileView: View {
         }
         .navigationDestination(for: String.self) { ItemDetailView(itemId: $0) }
         .navigationDestination(for: UserProfileRoute.self) { UserProfileView(route: $0) }
+        // Dec 6 — the other two a profile can push. See
+        // rexProfileDestinations: this stack registers String and TripRoute
+        // itself, so it cannot use that modifier without registering them
+        // twice.
+        .navigationDestination(for: CollectionRoute.self) { CollectionDetailView(route: $0) }
+        .navigationDestination(for: RankedLibraryRoute.self) { RankedLibraryView(route: $0) }
         .navigationDestination(for: AuthorRoute.self) { AuthorBooksView(route: $0) }
         .navigationDestination(for: PersonRoute.self) { PersonCreditsView(route: $0) }
         .navigationDestination(for: DraftsRoute.self) { _ in DraftsView() }
