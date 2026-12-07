@@ -56,12 +56,18 @@ enum RexColor {
     ///
     /// A blast took the colour of whatever it was asking about, so a question
     /// about a restaurant was sea green and read as a place somebody had been
-    /// to. It is not a category, it is a different kind of card, and the one
-    /// thing the ten category hues all share is that none of them is a clear
-    /// cyan: place is a muted sea green, book and podcast are blues on the
-    /// other side of it. This sits in the gap, loud enough for the card that
-    /// is asking you something.
-    static let blast = Color(hex: "1792B5")             // Cyan
+    /// to. It is not a category, it is a different kind of card.
+    ///
+    /// Dec 2 — "can we make the blast yellow/gold" (Phoebe). Cyan did the job
+    /// of standing apart and nobody liked looking at it.
+    ///
+    /// Not `accent`, which is the same family and is spoken for: gold means
+    /// premium, awards, membership and featured status, and a blast is none
+    /// of those. This is a warmer, deeper amber — far enough from C79A3B that
+    /// a blast's banner never reads as a crown or a "Hot" badge, and far
+    /// enough from the category hues that it is still the only card on the
+    /// feed wearing it.
+    static let blast = Color(hex: "D98A1F")             // Amber
 
     // Badges
     static let badgeBackground = Color(hex: "EEF1EC")
@@ -215,6 +221,18 @@ enum RexFont {
     /// wanted "heavier than body", which this already is.
     static func display(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
         .custom(Face.display, fixedSize: size)
+    }
+
+    /// The display face as a UIFont, for the one caller that has to MEASURE
+    /// text rather than draw it.
+    ///
+    /// Nov 29 — RexPageTitle picks its size by asking how wide the words
+    /// actually are, because the alternative was guessing. Archivo Black is
+    /// unusually wide and guessing was wrong by enough to put "cheesecak / e"
+    /// on a page.
+    static func displayUIFont(_ size: CGFloat) -> UIFont {
+        UIFont(name: Face.display, size: size)
+            ?? .systemFont(ofSize: size, weight: .black)
     }
 
     /// Navigation, buttons, forms, metadata, longer reading.
@@ -1420,12 +1438,24 @@ func rexSubcategorySymbol(genre: String?, type: String?) -> String {
     case "bar":              return "wineglass.fill"
     case "pub":              return "mug.fill"
     case "café", "cafe":     return "cup.and.saucer.fill"
-    case "beauty":           return "sparkles"
+    // Dec 6 — the chip row shows these icons now as well as the pins ("and
+    // repeat the icons here"), which made it obvious that four of the
+    // thirteen sub-categories had never had one and were falling through to a
+    // generic mappin: on the map as well as in the key. "Beauty" was the
+    // sharpest of them — the case was written against a name that does not
+    // exist, since the chip has always read "Beauty & spa", so it has matched
+    // nothing since the day it was added.
+    case "beauty", "beauty & spa": return "sparkles"
+    case "bakery":           return "birthday.cake.fill"
+    case "museum & gallery": return "building.columns.fill"
+    case "outdoors":         return "leaf.fill"
     case "accommodation":    return "bed.double.fill"
     case "shop":             return "bag.fill"
     case "activity":         return "figure.walk"
     case "town":             return "building.2.fill"
     case "for kids":         return "figure.and.child.holdinghands"
+    // "Other" lands here and should: it is the one that genuinely has no
+    // shape of its own.
     default:                 return "mappin"
     }
 }

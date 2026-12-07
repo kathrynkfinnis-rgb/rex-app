@@ -265,73 +265,104 @@ struct RexPageTitle: View {
     let title: String
 
     var body: some View {
-        // Nov 22 — "make the title smaller… can we fit on to one line?" Yes,
-        // usually. Three tries: 26, then 21, then wrapping for the titles that
-        // genuinely cannot. ViewThatFits takes the first that fits, and both
-        // single-line options demand their natural width, so neither can be
-        // chosen unless it really does.
-        //
         // Nov 29 — "can we move this title up to align to the bottom of the
         // wave? On all cards", then "for long titles, can we just move them up
         // but wrap the text?"
         //
-        // So every title starts at the wave, and the column it starts in is
-        // always narrow enough to miss the cover. That answers "title
-        // shouldn't go over pic" (28 November) differently and better than the
-        // old answer did: the title used to start BELOW the cover's overhang,
-        // which cleared it but left 38 points of empty page doing it. Clearing
-        // it sideways costs nothing vertically, and the only price is that a
-        // long title wraps in 231 points rather than 370.
-        //
-        // ViewThatFits is choosing the size now rather than the position: 26
-        // on one line, 21 on one line, then wrapping at whatever size(for:)
-        // thinks the length deserves. The first two demand their natural width
-        // (see `raised`), so neither can win unless the title really does fit
-        // beside the artwork on a single line; the last always fits, because
-        // it is allowed to wrap.
-        ViewThatFits(in: .horizontal) {
-            raised(min(26, Self.size(for: title)))
-            raised(min(21, Self.size(for: title)))
-            raised(Self.size(for: title), wrapping: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func text(_ size: CGFloat) -> some View {
+        // So every title starts at the wave, in a column narrow enough to miss
+        // the cover. That answers "title shouldn't go over pic" (28 November)
+        // differently and better than the old answer did: the title used to
+        // start BELOW the cover's overhang, which cleared it but spent 38
+        // points of empty page doing it. Clearing it sideways costs nothing
+        // vertically, and the only price is that a long title wraps in about
+        // 230 points rather than 370.
+        let plan = Self.plan(for: title)
         Text(title)
-            .font(RexFont.display(size))
+            .font(RexFont.display(plan.size))
             .lineSpacing(-4)
             .foregroundStyle(RexColor.foreground)
+            .lineLimit(plan.oneLine ? 1 : nil)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: Self.column, alignment: .leading)
+            // Nov 29 — "text needs to move down below the picture." Raising
+            // the title raised everything under it, and the standfirst ended
+            // up behind the artwork. The title block is what has to clear the
+            // cover for them, so it claims the height to do it: enough that
+            // whatever the enclosing stack puts next starts below the
+            // overhang, whether the title is one line or four.
+            .frame(maxWidth: .infinity, minHeight: Self.blockHeight, alignment: .topLeading)
+            // The font's own doing. Archivo Black carries a lot of ascent
+            // above its cap height, so a title whose BOX starts at the wave
+            // still LOOKS like it starts 28 points below it, which was most of
+            // the gap being complained about — no amount of moving the box
+            // down to zero would have closed it. A 20-point raise reads as
+            // touching the curve and 12 still leaves a visible band of
+            // nothing; this sits between them.
+            .padding(.top, Self.raise)
     }
 
-    /// The title tucked up under the wave, in the column the cover leaves.
+    // MARK: - Choosing a size
+
+    /// How wide the title may be before it reaches the cover: the page's own
+    /// width, less its margins, less the artwork and 10 points of air.
+    static var column: CGFloat {
+        UIScreen.main.bounds.width - 32 - (RexHeaderMetrics.coverFootprint + 10)
+    }
+
+    static let raise: CGFloat = -14
+
+    /// Tall enough that the row after the title clears the cover by 4 points.
+    /// The 6 is the enclosing stack's own top padding, already spent; `raise`
+    /// is given back because it moves this block up by that much.
+    static var blockHeight: CGFloat {
+        RexHeaderMetrics.coverOverhang + 4 - 6 - raise
+    }
+
+    /// Nov 29 — "can we make the title very slightly smaller and words
+    /// shouldn't be broken, so either need to make the text smaller or
+    /// hyphenate."
     ///
-    /// On one line (`wrapping: false`) `fixedSize` is what makes this work as
-    /// a ViewThatFits candidate — it makes the Text demand its natural width
-    /// rather than compressing, so the candidate's required width is the title
-    /// plus the reserved strip, and ViewThatFits rejects it the moment the two
-    /// together don't fit. Without it a Text would simply truncate and so
-    /// would always "fit", and nothing after it could ever be chosen.
+    /// This used to be three ViewThatFits candidates, which is a fine way to
+    /// ask "does the whole title fit on one line" and no way at all to ask
+    /// "does the longest WORD fit", because a wrapping Text always fits — it
+    /// just breaks the word in half to do it. "Basque cheesecake" came out as
+    /// "Basque / cheesecak / e".
     ///
-    /// Wrapping, it is the opposite: the last resort, which has to fit, so it
-    /// takes the width it is given and grows downwards instead.
-    ///
-    /// The 10 is air between the title's last letter and the artwork.
-    ///
-    /// The negative top is the font's own doing. Archivo Black carries a good
-    /// deal of ascent above its cap height, so a title whose BOX starts at the
-    /// wave still LOOKS like it starts 28 points below it — which is most of
-    /// the gap that was being complained about, and no amount of moving the
-    /// box down to zero would have closed it. 8 points of box above the wave
-    /// puts the capital where the eye expects it: a 20-point raise reads as
-    /// touching the curve, 12 still leaves a visible band of nothing, and this
-    /// sits between them with the air on the right side of tight.
-    private func raised(_ size: CGFloat, wrapping: Bool = false) -> some View {
-        text(size)
-            .lineLimit(wrapping ? nil : 1)
-            .fixedSize(horizontal: !wrapping, vertical: true)
-            .padding(.trailing, RexHeaderMetrics.coverFootprint + 10)
-            .padding(.top, -14)
+    /// Measuring answers both questions, so it measures. One line at the
+    /// largest size that holds the whole title; failing that, the largest size
+    /// at which the longest single word still fits the column, which is the
+    /// condition for never splitting one.
+    static func plan(for title: String) -> (size: CGFloat, oneLine: Bool) {
+        let base = size(for: title)
+        let column = Self.column
+
+        // 2 points of slack: UIKit measures the string and SwiftUI draws it,
+        // and they can disagree by a hair over tracking. A hair is enough to
+        // truncate a title that was supposed to fit exactly.
+        for size in [base, 26, 21].filter({ $0 <= base }) where
+            width(of: title, at: size) <= column - 2 {
+            return (size, true)
+        }
+
+        // Wrapping. The longest word is the real constraint — everything
+        // shorter than it can always find a line to sit on.
+        let longest = title
+            .split(whereSeparator: \.isWhitespace)
+            .map(String.init)
+            .max(by: { width(of: $0, at: 10) < width(of: $1, at: 10) }) ?? title
+        for size in [min(26, base), 23, 21, 18] where
+            width(of: longest, at: size) <= column - 2 {
+            return (size, false)
+        }
+        // A single word wider than the column at 18pt is somebody's URL or a
+        // chemical. Breaking it is then the honest outcome, and small.
+        return (16, false)
+    }
+
+    private static func width(of string: String, at size: CGFloat) -> CGFloat {
+        (string as NSString)
+            .size(withAttributes: [.font: RexFont.displayUIFont(size)])
+            .width
     }
 
     /// Archivo Black is wide, and a 44pt title that runs to five lines stops

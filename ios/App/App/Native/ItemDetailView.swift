@@ -238,25 +238,17 @@ struct ItemDetailView: View {
                     // category that has a catalogue behind it, so the four
                     // pages read as one family rather than four screens that
                     // happen to share a back button.
-                    if hasFactsStrip {
-                        catalogueFactsSection(item: item).padding(.horizontal, 16)
-                    }
                     // Oct 12 — "include on a card for film and TV where you can
                     // watch said show. Make it prominent at the top."
                     //
                     // Directly under the title, above the reviews, because it
                     // is the one thing on the page you act on rather than read:
                     // you have decided to watch it, and the only question left
-                    // is where.
+                    // is where. It stays above the reviews through the 29
+                    // November reorder below, because it is a row of buttons
+                    // rather than something to read — it does not come between
+                    // you and your friends the way a paragraph does.
                     watchOnSection
-                    // Oct 14 — "move cast up in the movie page." This reverses
-                    // the call of 5 October, which put the cast below the
-                    // reviews because it was the longest thing on the page and
-                    // was sitting between you and what your friends thought.
-                    // It sits above them now, under Watch on: by then you know
-                    // what it is and where to see it, and who is in it is the
-                    // next thing anybody asks about a film.
-                    castSection
                     // Nov 22 — "Photos from friends" is gone from here. Every
                     // one of those pictures now sits in the review whose
                     // author took it; see reviewPhotos.
@@ -291,6 +283,23 @@ struct ItemDetailView: View {
                     // hadn't, which is what made them feel like two screens.
                     friendsSection
                     yourTakeSection
+                    // Nov 29 — "please move the reviews up above cast etc."
+                    //
+                    // So the facts strip and the cast come down here, below
+                    // the people. This reverses two earlier calls, both of
+                    // which were about getting the reviews higher: the strip
+                    // was built compact on 8 October precisely so it would
+                    // cost little above them, and the cast was moved up on the
+                    // 14th on the grounds that "who is in it is the next thing
+                    // anybody asks about a film". Between them they had grown
+                    // back into the gap they were meant to close, and the
+                    // reviews were below the fold again on a film with a full
+                    // cast row. Nothing above the reviews now except the title
+                    // and the one row you act on.
+                    if hasFactsStrip {
+                        catalogueFactsSection(item: item).padding(.horizontal, 16)
+                    }
+                    castSection
                     googlePhotosSection
                     // Context below the people. Cast, then other work by the
                     // same author, then where else it exists.
@@ -1243,8 +1252,6 @@ struct ItemDetailView: View {
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "clock").font(.system(size: 12))
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
                         Text(details.todayHours ?? "Opening times")
                             .font(.system(size: 13))
                             .lineLimit(1)
@@ -1453,6 +1460,30 @@ struct ItemDetailView: View {
         }
         if let locality = locality(from: item.address) { parts.append(locality) }
         return parts.isEmpty ? nil : parts.joined(separator: " \u{00B7} ")
+    }
+
+    /// Whether the blurb is just the standfirst again.
+    ///
+    /// Compared loosely on purpose: the standfirst is the summary with " ·
+    /// London" stuck on the end, so neither string contains the other exactly
+    /// and an equality test would never fire. Whitespace is collapsed and case
+    /// dropped for the same reason — two renderings of the same sentence out
+    /// of two columns of the same table should not be told apart by a space.
+    private func repeatsStandfirst(
+        _ synopsis: String, item: RexItem, category: RexCategory
+    ) -> Bool {
+        guard let lead = standfirst(item: item, category: category) else { return false }
+        let blurb = Self.flattened(synopsis)
+        let standfirst = Self.flattened(lead)
+        guard !blurb.isEmpty, !standfirst.isEmpty else { return false }
+        return standfirst.hasPrefix(blurb) || blurb.hasPrefix(standfirst)
+    }
+
+    private static func flattened(_ text: String) -> String {
+        text.lowercased()
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
     }
 
     /// "180 Franciscan Rd, London SW17 8HG, UK" -> "London". Addresses here
@@ -2803,9 +2834,20 @@ struct ItemDetailView: View {
     @ViewBuilder
     private func blurbRow(item: RexItem) -> some View {
         let category = RexCategory(rawType: item.type)
-        let synopsis = (details?.synopsis ?? item.summary).flatMap {
-            $0.isEmpty ? nil : $0
-        }
+        let synopsis = (details?.synopsis ?? item.summary)
+            .flatMap { $0.isEmpty ? nil : $0 }
+            // Nov 29 — "in fact the description is duplicated - need to
+            // remove." A place's standfirst is Google's own one-liner plus the
+            // town, and the blurb under it is Google's own one-liner: the same
+            // sentence twice, once grey and once black, which reads as a
+            // mistake because it is one.
+            //
+            // This is the other half of the 14 October fix. That one stopped
+            // the standfirst repeating the synopsis for books and films by
+            // building the standfirst out of something else; a place has
+            // nothing else to build one out of, so the duplicate has to be
+            // caught from this side instead.
+            .flatMap { repeatsStandfirst($0, item: item, category: category) ? nil : $0 }
         let amazonURL = RexOutboundLink.amazonSearch(
             forTitle: item.title, subtitle: item.subtitle, category: category
         )
