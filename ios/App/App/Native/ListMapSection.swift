@@ -51,7 +51,7 @@ struct ListMapSection: View {
                                 .padding(RexSpacing.xl)
                         )
                 } else {
-                    AppleMapView(
+                    GoogleMapView(
                         places: places,
                         center: nil,
                         radiusMeters: 3000,

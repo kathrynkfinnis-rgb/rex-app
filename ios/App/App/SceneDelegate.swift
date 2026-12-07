@@ -1,6 +1,7 @@
 import UIKit
 import SwiftUI
 import Capacitor
+import GoogleMaps
 
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
@@ -653,11 +654,16 @@ struct MapLayoutHarness: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            AppleMapView(
+            GoogleMapView(
                 places: Self.places(density: density),
                 center: CLLocationCoordinate2D(latitude: 51.5074, longitude: -0.1278),
                 radiusMeters: 8_000,
-                focusRequest: nil,
+                // -RexMapFocus 1 does what "view on map" does from a place
+                // card: jump to one pin in the middle of the dense high
+                // street, which is also the hardest place for it to be
+                // obvious which one was meant.
+                focusRequest: UserDefaults.standard.bool(forKey: "RexMapFocus")
+                    ? MapFocusRequest(itemId: "high-7", nonce: 1) : nil,
                 onSelect: { lastTap = "one: \($0.title)" },
                 onSelectMany: { lastTap = "list of \($0.count): "
                     + $0.map(\.title).joined(separator: ", ") }
@@ -916,3 +922,4 @@ struct HeaderHarness: View {
     }
 }
 #endif
+

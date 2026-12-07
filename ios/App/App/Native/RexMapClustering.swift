@@ -246,16 +246,39 @@ enum RexMapClustering {
         return Group(members: members, coordinate: centre.coordinate, spreadMetres: spread)
     }
 
-    /// `radiusPoints` in MapKit's projected units at the map's current zoom.
+    /// `radiusPoints` expressed in projected units, given how many of them one
+    /// screen point is worth.
     ///
-    /// `visibleMapRect.width / bounds.width` is how many projected units one
-    /// screen point is worth, which is the only thing about the camera this
-    /// depends on. Notably not the centre: pan all you like, the answer is the
-    /// same, which is why panning never re-clusters.
+    /// That ratio is the only thing about the camera any of this depends on.
+    /// Notably not the centre: pan all you like and the answer is the same,
+    /// which is why panning never re-clusters.
+    static func radiusInMapPoints(mapPointsPerScreenPoint: Double) -> Double {
+        guard mapPointsPerScreenPoint > 0 else { return 0 }
+        return Double(radiusPoints) * mapPointsPerScreenPoint
+    }
+
+    /// Dec 6 — the projection is MapKit's, the map underneath it need not be.
+    ///
+    /// `MKMapPoint` is a plain Web Mercator projection of the globe onto a
+    /// square of `MKMapSize.world`, and Google's zoom levels are Mercator too,
+    /// so the two agree exactly and the clustering does not care which SDK is
+    /// drawing. Keeping one projection for both is what let the whole of this
+    /// file survive the move back to Google untouched.
+    ///
+    /// Google states its zoom against 256-point tiles: at zoom z the world is
+    /// 256 · 2^z points across. So one screen point is worth
+    /// `world / (256 · 2^z)` projected units, with no dependence on latitude
+    /// or on where the camera is pointed.
+    static func mapPointsPerScreenPoint(googleZoom zoom: Float) -> Double {
+        MKMapSize.world.width / (256 * pow(2, Double(zoom)))
+    }
+
     static func radiusInMapPoints(for mapView: MKMapView) -> Double {
         let width = mapView.bounds.width
         guard width > 0 else { return 0 }
-        return Double(radiusPoints) * (mapView.visibleMapRect.width / Double(width))
+        return radiusInMapPoints(
+            mapPointsPerScreenPoint: mapView.visibleMapRect.width / Double(width)
+        )
     }
 }
 

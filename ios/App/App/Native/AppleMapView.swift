@@ -87,6 +87,10 @@ struct AppleMapView: UIViewRepresentable {
     /// work. "Colourful pins on a big view, icons when you zoom in." Set
     /// inside the opening span so one pinch in brings the icons up.
     static let glyphSpanMeters: CLLocationDistance = 5_000
+    /// "Once you were reasonably zoomed in" — a quarter of the span the icons
+    /// come in at, which on a phone is a few streets. Names need far more room
+    /// than a glyph does, so they arrive much later.
+    static let nameSpanMeters: CLLocationDistance = 1_200
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -280,6 +284,11 @@ struct AppleMapView: UIViewRepresentable {
                 animated: true
             )
             context.coordinator.lastFocusRequest = focusRequest
+            // Nov 29 — "the pin is not highlighted, so it is not obvious which
+            // pin it is." Set before the recluster at the end of this pass, so
+            // the pin is pulled out of whatever bubble it was in and drawn
+            // with its ring in the same frame the camera arrives.
+            context.coordinator.focusedItemId = focusRequest.itemId
         }
 
         // Last, so choosing somewhere wins over the opening centre and over a
@@ -338,6 +347,12 @@ struct AppleMapView: UIViewRepresentable {
         var lastRecentre: MapRecentre?
         /// Whether the map is currently close enough in to draw icons.
         var showGlyphs = true
+        /// And closer still, to draw names beside them.
+        var showNames = false
+        /// The pin "view on map" asked for. Drawn with a ring, and kept out of
+        /// clustering entirely — the one pin somebody has explicitly asked to
+        /// be shown is the one pin that must never be inside a bubble.
+        var focusedItemId: String?
 
         // MARK: - Clustering
         //
@@ -390,9 +405,19 @@ struct AppleMapView: UIViewRepresentable {
             if !force, lastRadius > 0, abs(radius - lastRadius) / lastRadius < 0.03 { return }
             lastRadius = radius
 
-            let groups = RexMapClustering.groups(
-                for: clusterableSource, radiusMapPoints: radius
+            // The focused pin is grouped with nothing. "View on map" promises
+            // to show you one particular place, and a bubble saying "4" does
+            // not keep that promise however correct the arithmetic behind it.
+            var groups = RexMapClustering.groups(
+                for: clusterableSource.filter { $0.id != focusedItemId },
+                radiusMapPoints: radius
             )
+            if let focusedItemId,
+               let pin = clusterableSource.first(where: { $0.id == focusedItemId }) {
+                groups.append(RexMapClustering.Group(
+                    members: [pin], coordinate: pin.coordinate, spreadMetres: 0
+                ))
+            }
 
             var next: [String: MKAnnotation] = [:]
             next.reserveCapacity(groups.count)
@@ -499,6 +524,8 @@ struct AppleMapView: UIViewRepresentable {
             view?.glyphImage = showGlyphs
                 ? UIImage(systemName: place.symbol)
                 : nil
+            view?.showsFocusRing = place.id == focusedItemId
+            view?.showsName = showNames
             // The callout is Rex's own sheet, not MapKit's bubble — selecting
             // is what opens it, so the built-in callout would be a second,
             // worse version of the same thing.
@@ -616,14 +643,17 @@ struct AppleMapView: UIViewRepresentable {
             // moved, so panning pays nothing for being on this path.
             recluster(mapView)
             let span = mapView.region.span.latitudeDelta * 111_000
-            let shouldShow = span <= AppleMapView.glyphSpanMeters
-            guard shouldShow != showGlyphs else { return }
-            showGlyphs = shouldShow
+            let glyphs = span <= AppleMapView.glyphSpanMeters
+            let names = span <= AppleMapView.nameSpanMeters
+            guard glyphs != showGlyphs || names != showNames else { return }
+            showGlyphs = glyphs
+            showNames = names
             for annotation in mapView.annotations {
                 guard let place = annotation as? RexPlaceAnnotation,
-                      let view = mapView.view(for: annotation) as? MKMarkerAnnotationView
+                      let view = mapView.view(for: annotation) as? RexPlaceAnnotationView
                 else { continue }
-                view.glyphImage = shouldShow ? UIImage(systemName: place.symbol) : nil
+                view.glyphImage = glyphs ? UIImage(systemName: place.symbol) : nil
+                view.showsName = names
             }
         }
 
@@ -694,6 +724,98 @@ final class RexPlaceAnnotation: NSObject, MKAnnotation {
 /// the small frame; a finger still gets 44pt, which is Apple's own minimum and
 /// roughly what the balloon looks like anyway.
 final class RexPlaceAnnotationView: MKMarkerAnnotationView {
+    /// Nov 29 — "when you click view on map from a place card, the pin is not
+    /// highlighted, so it is not obvious which pin it is."
+    ///
+    /// The camera moved and nothing else did, so you arrived at a map of
+    /// identical pins having been told one of them was the answer. A ring
+    /// behind the balloon, in the pin's own colour, says which.
+    private let halo = UIView()
+
+    /// Nov 29 — "can we also mock up what it would look like if the name of
+    /// the resto was on a label next to the pin, once you were reasonably
+    /// zoomed in."
+    ///
+    /// MapKit can print the title itself, which is what `titleVisibility`
+    /// does and why it is switched off: it centres the name UNDER the pin, so
+    /// a street with six places on it is six labels stacked over each other
+    /// and over the pins below them. Beside the pin, they interleave instead
+    /// of colliding, and at the zoom this turns on at there is room for them.
+    private let plate = UIView()
+    private let name = UILabel()
+
+    /// Not `isFocused`: UIFocusEnvironment already owns that name, and this
+    /// has nothing to do with focus engines or remotes.
+    var showsFocusRing = false { didSet { if showsFocusRing != oldValue { restyle() } } }
+    var showsName = false { didSet { if showsName != oldValue { restyle() } } }
+
+    override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
+        super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
+
+        halo.isUserInteractionEnabled = false
+        halo.bounds = CGRect(x: 0, y: 0, width: 54, height: 54)
+        halo.layer.cornerRadius = 27
+        halo.layer.borderWidth = 3
+        halo.isHidden = true
+        addSubview(halo)
+        sendSubviewToBack(halo)
+
+        plate.isUserInteractionEnabled = false
+        plate.backgroundColor = UIColor(RexColor.card).withAlphaComponent(0.93)
+        plate.layer.cornerRadius = 7
+        plate.layer.shadowColor = UIColor.black.cgColor
+        plate.layer.shadowOpacity = 0.16
+        plate.layer.shadowRadius = 3
+        plate.layer.shadowOffset = CGSize(width: 0, height: 1)
+        plate.isHidden = true
+        name.font = .systemFont(ofSize: 11, weight: .semibold)
+        name.textColor = UIColor(RexColor.foreground)
+        name.numberOfLines = 1
+        plate.addSubview(name)
+        addSubview(plate)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        showsFocusRing = false
+        showsName = false
+    }
+
+    private func restyle() {
+        halo.isHidden = !showsFocusRing
+        halo.layer.borderColor = (markerTintColor ?? .systemGreen)
+            .withAlphaComponent(0.55).cgColor
+        halo.backgroundColor = (markerTintColor ?? .systemGreen).withAlphaComponent(0.16)
+        // Above its neighbours, so the ring is never half-covered by the pin
+        // standing next to the one you asked for.
+        zPriority = showsFocusRing ? .max : .defaultUnselected
+
+        plate.isHidden = !showsName
+        if showsName {
+            name.text = (annotation as? RexPlaceAnnotation)?.title
+            name.sizeToFit()
+            // Long names are cut rather than allowed to run across the map;
+            // the pin is the thing, the label is a hint.
+            let width = min(name.bounds.width, 112)
+            name.frame = CGRect(x: 6, y: 3, width: width, height: name.bounds.height)
+            plate.bounds = CGRect(
+                x: 0, y: 0, width: width + 12, height: name.bounds.height + 6
+            )
+        }
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // The balloon hangs above the anchor point, so both decorations sit on
+        // the balloon's middle rather than the view's.
+        let balloon = CGPoint(x: bounds.midX, y: bounds.midY - 6)
+        halo.center = balloon
+        plate.center = CGPoint(x: balloon.x + 21 + plate.bounds.width / 2, y: balloon.y)
+    }
+
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         let target: CGFloat = 44
         return bounds.insetBy(
