@@ -55,7 +55,12 @@ enum RexMapClustering {
     /// This is now a dial worth turning, because what it means is obvious:
     /// raise it and pins merge sooner, lower it and they come apart sooner,
     /// and nothing else changes.
-    static let radiusPoints: CGFloat = 30
+    /// Dec 8 — 30 to 34, because grouping now means "these would overlap"
+    /// rather than "these are near". A group fans out into separate pins
+    /// (see GoogleMapView.fan) instead of collapsing into a number, so the
+    /// only reason left to group two pins at all is that their discs would
+    /// otherwise sit on top of each other — and a disc is 32 points wide.
+    static let radiusPoints: CGFloat = 34
 
     /// One group of pins drawn as a single bubble, or (at `members.count == 1`)
     /// one pin drawn as itself.

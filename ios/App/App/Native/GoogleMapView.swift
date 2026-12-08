@@ -336,6 +336,8 @@ struct GoogleMapView: UIViewRepresentable {
         /// markers alone instead of removing and re-adding them.
         private var drawn: [String: GMSMarker] = [:]
         private var ghostMarkers: [GMSMarker] = []
+        /// The hairlines from a fanned pin back to its real position.
+        private var lines: [String: GMSPolyline] = [:]
         /// The grouping behind each drawn marker, for the tap handler.
         private var groups: [ObjectIdentifier: RexMapClustering.Group] = [:]
 
@@ -348,6 +350,8 @@ struct GoogleMapView: UIViewRepresentable {
         ) {
             for marker in drawn.values { marker.map = nil }
             for marker in ghostMarkers { marker.map = nil }
+            for line in lines.values { line.map = nil }
+            lines.removeAll()
             drawn.removeAll()
             groups.removeAll()
             ghostMarkers.removeAll()
@@ -385,31 +389,56 @@ struct GoogleMapView: UIViewRepresentable {
             if !force, lastRadius > 0, abs(radius - lastRadius) / lastRadius < 0.03 { return }
             lastRadius = radius
 
-            // The focused pin is grouped with nothing. "View on map" promises
-            // to show you one particular place, and a bubble saying "4" does
-            // not keep that promise however correct the arithmetic behind it.
-            var grouped = RexMapClustering.groups(
-                for: clusterableSource.filter { $0.id != focusedItemId },
-                radiusMapPoints: radius
+            // Dec 8 — the focused pin is grouped like everything else again.
+            //
+            // It used to be pulled out and appended afterwards, so that "view
+            // on map" could never land you on a bubble. That was true and it
+            // was also why pins piled up: a group that has been excluded from
+            // clustering has also been excluded from settle(), so the focused
+            // pin sat wherever it liked, including exactly on top of the
+            // bubble next to it. With small groups fanning out below, it no
+            // longer needs the exemption — it comes out as its own pin either
+            // way, and it keeps its ring.
+            let grouped = RexMapClustering.groups(
+                for: clusterableSource, radiusMapPoints: radius
             )
-            if let focusedItemId,
-               let pin = clusterableSource.first(where: { $0.id == focusedItemId }) {
-                grouped.append(RexMapClustering.Group(
-                    members: [pin], coordinate: pin.coordinate, spreadMetres: 0
-                ))
-            }
 
             var next: [String: GMSMarker] = [:]
             next.reserveCapacity(grouped.count)
             var nextGroups: [ObjectIdentifier: RexMapClustering.Group] = [:]
+            var nextLines: [String: GMSPolyline] = [:]
 
             for group in grouped {
+                // Dec 8 — "rather than merge when they are bumping, can we
+                // try having a little line to the pin or overlapping so we
+                // don't merge pins into number bubbles?"
+                //
+                // A handful of places that happen to be near each other are
+                // not a quantity, they are a handful of places. Turning them
+                // into a "3" hides every one of them behind a number and then
+                // asks you to zoom until the arithmetic changes — and when
+                // they are on one street, it never changes by enough.
+                //
+                // So a small group fans out instead: each member keeps its
+                // own pin, pushed a little way off the group's middle, with a
+                // hairline running back to where it actually is. Nothing is
+                // hidden and nothing is counted.
+                //
+                // Above `fanLimit` the fan is worse than the number — eleven
+                // pins on a ring is a flower, not a map — so those still
+                // collapse to a bubble, which at that density is honest.
+                if group.members.count > 1, group.members.count <= Self.fanLimit {
+                    fan(group, radius: radius, on: mapView,
+                        into: &next, &nextGroups, &nextLines)
+                    continue
+                }
+
                 let key = group.key
                 if let existing = drawn[key] {
                     // Same pins, same grouping. The art can still change —
-                    // glyphs and names come and go with the zoom — so it is
-                    // reapplied, but the marker itself stays put rather than
-                    // being removed and re-added, which flickers.
+                    // names come and go with the zoom — so it is reapplied,
+                    // but the marker stays put rather than being removed and
+                    // re-added, which flickers.
                     apply(group, to: existing)
                     next[key] = existing
                     nextGroups[ObjectIdentifier(existing)] = group
@@ -423,8 +452,87 @@ struct GoogleMapView: UIViewRepresentable {
             }
 
             for (key, marker) in drawn where next[key] == nil { marker.map = nil }
+            for (key, line) in lines where nextLines[key] == nil { line.map = nil }
             drawn = next
             groups = nextGroups
+            lines = nextLines
+        }
+
+        /// How many pins will fan out rather than becoming a number.
+        ///
+        /// Five, because that is where the geometry stops working. A ring big
+        /// enough to hold six 32-point discs has a radius of 33 points, which
+        /// is as far from the group's middle as the next group's middle is —
+        /// so a six-pin fan reaches into its neighbour and the cure becomes
+        /// the disease. Past five, a number is the honest answer.
+        private static let fanLimit = 5
+        /// How far from the group's middle a fanned pin sits, in screen
+        /// points: just enough circumference for the discs, with a floor so a
+        /// pair does not sit comically close together.
+        ///
+        /// The further a pin is pushed from where it really is, the more its
+        /// leader line has to apologise for, so this takes the smallest ring
+        /// that works rather than a generous one.
+        private static func fanOffsetPoints(_ count: Int) -> Double {
+            max(20, Double(count) * 34 / (2 * .pi))
+        }
+
+        /// One group, drawn as its members rather than as a count.
+        private func fan(
+            _ group: RexMapClustering.Group,
+            radius: Double,
+            on mapView: GMSMapView,
+            into next: inout [String: GMSMarker],
+            _ nextGroups: inout [ObjectIdentifier: RexMapClustering.Group],
+            _ nextLines: inout [String: GMSPolyline]
+        ) {
+            let count = group.members.count
+            let perScreenPoint = RexMapClustering.mapPointsPerScreenPoint(
+                googleZoom: mapView.camera.zoom
+            )
+            let offset = Self.fanOffsetPoints(count) * perScreenPoint
+            let centre = MKMapPoint(group.coordinate)
+
+            for (index, member) in group.members.enumerated() {
+                // Starting at the top and going round. An odd number sits
+                // symmetrically about the vertical, which reads as deliberate
+                // rather than as a pile that happens to have gaps.
+                let angle = (Double(index) / Double(count)) * 2 * .pi - .pi / 2
+                let displaced = MKMapPoint(
+                    x: centre.x + cos(angle) * offset,
+                    // Projected y grows downwards, and so does the screen's,
+                    // so the sign needs no flip here.
+                    y: centre.y + sin(angle) * offset
+                ).coordinate
+
+                let key = "f:\(group.key):\(member.id)"
+                let single = RexMapClustering.Group(
+                    members: [member], coordinate: displaced, spreadMetres: 0
+                )
+                let marker = drawn[key] ?? GMSMarker()
+                marker.position = displaced
+                apply(single, to: marker)
+                // Above the hairlines, and above a neighbouring fan's pins
+                // only by being drawn after them — which is enough.
+                marker.zIndex = 2
+                if marker.map == nil { marker.map = mapView }
+                next[key] = marker
+                nextGroups[ObjectIdentifier(marker)] = single
+
+                // The hairline back to where the place actually is. Without
+                // it a fanned pin is simply in the wrong place, which is a
+                // worse lie than a number.
+                let path = GMSMutablePath()
+                path.add(member.coordinate)
+                path.add(displaced)
+                let line = lines[key] ?? GMSPolyline()
+                line.path = path
+                line.strokeWidth = 1.5
+                line.strokeColor = member.tint.withAlphaComponent(0.55)
+                line.zIndex = 1
+                if line.map == nil { line.map = mapView }
+                nextLines[key] = line
+            }
         }
 
         /// Give a marker the art its group currently deserves.
@@ -437,11 +545,27 @@ struct GoogleMapView: UIViewRepresentable {
             } else {
                 let pin = group.members[0]
                 let focused = pin.id == focusedItemId
+                // Dec 8 — "the pins just disappear when you get close to
+                // them."
+                //
+                // The name plates. They sit to the RIGHT of their pin and
+                // are opaque, so on any street that runs across the screen
+                // rather than down it, each plate covers its neighbour —
+                // pins and other plates both, leaving "Par… s P… s Parade
+                // shop 6" and a row of places you cannot see or tap. A
+                // column of pins hid it, which is why the harness never
+                // showed it until a parade was added to the mock.
+                //
+                // They were my idea from the pin sheet, not something that
+                // was asked for, and the icons say what a place is without
+                // them. Kept for the one pin somebody has explicitly asked
+                // to be shown, where there is nothing to collide with and
+                // the name is the whole point of having gone there.
                 let art = RexMapMarkerArt.pin(
                     tint: pin.tint,
                     symbol: pin.symbol,
                     focused: focused,
-                    name: showNames ? pin.title : nil
+                    name: (focused && showNames) ? pin.title : nil
                 )
                 marker.icon = art.image
                 marker.groundAnchor = art.anchor

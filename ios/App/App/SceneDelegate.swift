@@ -663,7 +663,7 @@ struct MapLayoutHarness: View {
                 // street, which is also the hardest place for it to be
                 // obvious which one was meant.
                 focusRequest: UserDefaults.standard.bool(forKey: "RexMapFocus")
-                    ? MapFocusRequest(itemId: "high-7", nonce: 1) : nil,
+                    ? MapFocusRequest(itemId: "parade-3", nonce: 1) : nil,
                 onSelect: { lastTap = "one: \($0.title)" },
                 onSelectMany: { lastTap = "list of \($0.count): "
                     + $0.map(\.title).joined(separator: ", ") }
@@ -705,6 +705,23 @@ struct MapLayoutHarness: View {
             ))
         }
 
+        // Dec 8 — a parade: shops along one side of a street, running
+        // ACROSS the screen rather than down it.
+        //
+        // The high street above runs north-south, which flattered the name
+        // plates: they sit to the right of their pin, so a column of pins
+        // never has a plate over a neighbour. A row does. "The pins just
+        // disappear when you get close to them" is what that looks like, and
+        // nothing in the mock could show it until this.
+        for i in 0..<8 {
+            out.append(place(
+                "parade-\(i)", "Parade shop \(i)",
+                51.5390,
+                -0.1440 + Double(i) * 0.00042,
+                genres[i % genres.count]
+            ))
+        }
+
         // Two pairs at exactly the same point: the restaurant and the bar
         // upstairs. These must never separate, however far you zoom, and
         // tapping them has to open the list rather than zoom forever.
@@ -716,7 +733,7 @@ struct MapLayoutHarness: View {
         // And the rest of the city, spread deterministically — no RNG, so two
         // runs are the same map and a change in the picture means a change in
         // the code.
-        for i in 0..<max(0, density - 18) {
+        for i in 0..<max(0, density - 26) {
             let a = Double(i) * 2.399963
             let r = 0.004 + Double(i % 23) * 0.00196
             out.append(place(
