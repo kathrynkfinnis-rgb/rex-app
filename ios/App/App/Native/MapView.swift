@@ -442,21 +442,44 @@ struct RexMapView: View {
                             stackedPlaces = []
                             selectedPlace = place
                         } label: {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(place.title)
-                                    .font(RexFont.text(16, weight: .bold))
-                                    .foregroundStyle(RexColor.foreground)
-                                if let genre = place.genre, !genre.isEmpty {
-                                    Text(genre)
-                                        .font(RexFont.text(13))
-                                        .foregroundStyle(RexColor.mutedForeground)
+                            // Dec 7 — "when you click on it should have the
+                            // icons next to so you can tell what it is."
+                            //
+                            // This is the list that opens when two places
+                            // share an address, and it was the one place on
+                            // the map where a thing was named and not marked:
+                            // the pins carry an icon, the filter chips carry
+                            // the same icon, and then the list you reach by
+                            // tapping a pin dropped it. Same symbol, same
+                            // colour, so a row and the pin behind it look
+                            // like each other.
+                            HStack(spacing: RexSpacing.md) {
+                                Image(systemName: rexSubcategorySymbol(
+                                    genre: place.genre, type: place.type
+                                ))
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(rexSubcategoryColor(
+                                    genre: place.genre, type: place.type
+                                ))
+                                .frame(width: 26)
+
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(place.title)
+                                        .font(RexFont.text(16, weight: .bold))
+                                        .foregroundStyle(RexColor.foreground)
+                                    if let genre = place.genre, !genre.isEmpty {
+                                        Text(genre)
+                                            .font(RexFont.text(13))
+                                            .foregroundStyle(RexColor.mutedForeground)
+                                    }
+                                    if let address = place.address, !address.isEmpty {
+                                        Text(address)
+                                            .font(RexFont.text(12))
+                                            .foregroundStyle(RexColor.mutedForeground)
+                                            .lineLimit(1)
+                                    }
                                 }
-                                if let address = place.address, !address.isEmpty {
-                                    Text(address)
-                                        .font(RexFont.text(12))
-                                        .foregroundStyle(RexColor.mutedForeground)
-                                        .lineLimit(1)
-                                }
+                                Spacer(minLength: 0)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
@@ -1347,10 +1370,60 @@ struct RexMapView: View {
                             }
                             let kind = placeStandfirst(place)
                             if !kind.isEmpty {
-                                Text(kind)
-                                    .font(RexFont.text(13))
-                                    .foregroundStyle(RexColor.mutedForeground)
-                                    .lineLimit(1)
+                                HStack(spacing: 5) {
+                                    // Dec 7 — the same icon the pin and the
+                                    // chips carry, so the sheet agrees with
+                                    // the thing you tapped to open it.
+                                    Image(systemName: rexSubcategorySymbol(
+                                        genre: place.genre, type: place.type
+                                    ))
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(rexSubcategoryColor(
+                                        genre: place.genre, type: place.type
+                                    ))
+                                    Text(kind)
+                                        .font(RexFont.text(13))
+                                        .foregroundStyle(RexColor.mutedForeground)
+                                        .lineLimit(1)
+                                }
+                            } else if place.recommendations.contains(
+                                where: { $0.user_id == RexAPI.shared.currentUserId }
+                            ) {
+                                // Dec 7 — "why is this bubble empty? If there
+                                // is no classification, then the app should
+                                // put one in, but a user should be able to
+                                // update it."
+                                //
+                                // The second half already worked: the editor
+                                // has had sub-category chips for months. What
+                                // was missing is that nothing ever said the
+                                // place had no type, so there was nothing to
+                                // act on — you saw a grey pin and no
+                                // explanation.
+                                //
+                                // The app deliberately does not put one in by
+                                // itself. Google gave us nothing for this
+                                // place, and the rule this codebase keeps for
+                                // every other catalogue is that a term which
+                                // does not map is dropped rather than
+                                // guessed: an unfiled place is a small loss,
+                                // one filed as the wrong thing is a wrong
+                                // answer that looks right, and it would be
+                                // your name on it. So it asks instead.
+                                Button {
+                                    Task { await openEditor(for: place) }
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: "tag")
+                                            .font(.system(size: 11, weight: .semibold))
+                                        Text("Add a type")
+                                            .font(RexFont.text(13, weight: .semibold))
+                                    }
+                                    .foregroundStyle(RexColor.primary)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(isOpeningEditor)
                             }
                         }
                     }

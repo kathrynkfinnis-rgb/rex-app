@@ -84,16 +84,33 @@ private struct ZoomableImage: View {
                                     if scale == 1 { withAnimation(.snappy) { offset = .zero; lastOffset = .zero } }
                                 }
                         )
+                        // Dec 7 — "I can no longer swipe through photos."
+                        //
+                        // This gesture was attached whatever the zoom, and
+                        // only declined to do anything once it was already
+                        // running: `guard scale > 1` sits inside onChanged,
+                        // by which point the recogniser has claimed the
+                        // drag. A live DragGesture on a page of a
+                        // TabView(.page) competes with the paging swipe and
+                        // wins, so at normal zoom — which is every photo you
+                        // open — the horizontal swipe went to a gesture that
+                        // then did nothing with it. Five dots and no way to
+                        // reach the other four.
+                        //
+                        // `including:` is the documented way to switch a
+                        // gesture off rather than let it run and bail: at
+                        // scale 1 it is not in the chain at all, and the
+                        // TabView gets its swipe back.
                         .simultaneousGesture(
                             DragGesture()
                                 .onChanged { value in
-                                    guard scale > 1 else { return }
                                     offset = CGSize(
                                         width: lastOffset.width + value.translation.width,
                                         height: lastOffset.height + value.translation.height
                                     )
                                 }
-                                .onEnded { _ in lastOffset = offset }
+                                .onEnded { _ in lastOffset = offset },
+                            including: scale > 1 ? .all : .subviews
                         )
                         .onTapGesture(count: 2) {
                             withAnimation(.snappy) {

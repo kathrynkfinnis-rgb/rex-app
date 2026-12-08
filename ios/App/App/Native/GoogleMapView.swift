@@ -61,9 +61,19 @@ struct GoogleMapView: UIViewRepresentable {
     /// pins". Seven kilometres is the honest middle: your own area, a
     /// borough's worth of pins in frame, nothing hidden behind the edge.
     static let openingSpanMeters: CLLocationDistance = 7_000
-    /// Below this span the pins are far enough apart to carry an icon; above
-    /// it they would be a wall of overlapping glyphs, so colour alone works.
-    static let glyphSpanMeters: CLLocationDistance = 5_000
+    /// Dec 7 — "why is this bubble empty?" (Katy) and "blank pins feel odd"
+    /// (Gemma), both of a pin with a coloured ring and nothing inside it.
+    ///
+    /// There used to be a glyphSpanMeters of 5km, above which pins dropped
+    /// their icon and were left to colour alone. That was a fair trade when
+    /// MapKit drew a solid coloured balloon: no glyph still left a confident
+    /// mark. The Light style inverts it — a white disc with a coloured ring —
+    /// and an empty one of those does not read as "zoomed out", it reads as
+    /// broken, which is exactly how two people described it.
+    ///
+    /// So the glyph is always drawn. It is also the only thing on the pin
+    /// that says what the place IS, and wanting to know that does not begin
+    /// at five kilometres.
     /// And closer still, names beside them.
     static let nameSpanMeters: CLLocationDistance = 1_200
 
@@ -114,9 +124,25 @@ struct GoogleMapView: UIViewRepresentable {
             + unvisitedBranches.map(\.id).joined(separator: ",") + "|" + (highlightGenre ?? "")
         if context.coordinator.renderedIds != ids {
             context.coordinator.markersById.removeAll()
+            // Dec 7 — "this says the number two, but when I scroll in,
+            // there's only 1 restaurant there" (Katy), and "this says 2 pins
+            // but when zoom in it's empty" (Phoebe).
+            //
+            // The same place arriving twice. A bubble counts annotations, so
+            // two rows for one restaurant is a "2"; both annotations then sit
+            // on the identical coordinate, draw on top of each other, and no
+            // amount of zooming ever makes them two things, because they are
+            // not two things. ("Why are these posts not merged?", the same
+            // day, is the other face of this — duplicate rows have been
+            // reported since 22 November and belong upstream of here.)
+            //
+            // Whatever is making them, the map should not count a place
+            // twice. First one wins: they are the same row.
+            var seen = Set<String>()
             var clusterable: [RexPlaceAnnotation] = []
             for place in places {
-                guard let lat = place.lat, let lng = place.lng else { continue }
+                guard let lat = place.lat, let lng = place.lng,
+                      seen.insert(place.id).inserted else { continue }
                 clusterable.append(RexPlaceAnnotation(
                     id: place.id,
                     title: place.title,
@@ -133,7 +159,8 @@ struct GoogleMapView: UIViewRepresentable {
             // add up to a bubble saying "3" as though somebody had been.
             var ghosts: [RexPlaceAnnotation] = []
             for branch in unvisitedBranches {
-                guard let lat = branch.lat, let lng = branch.lng else { continue }
+                guard let lat = branch.lat, let lng = branch.lng,
+                      seen.insert(branch.id).inserted else { continue }
                 ghosts.append(RexPlaceAnnotation(
                     id: branch.id,
                     title: branch.title,
@@ -289,9 +316,8 @@ struct GoogleMapView: UIViewRepresentable {
         var lastFocusRequest: MapFocusRequest?
         var lastFitNonce = 0
         var lastRecentre: MapRecentre?
-        /// Whether the map is currently close enough in to draw icons.
-        var showGlyphs = true
-        /// And closer still, to draw names beside them.
+        /// Whether the map is close enough in to draw names beside the pins.
+        /// The icons are always drawn — see the note on nameSpanMeters.
         var showNames = false
         /// The pin "view on map" asked for. Drawn with a ring, and kept out of
         /// clustering entirely — the one pin somebody explicitly asked to be
@@ -413,7 +439,7 @@ struct GoogleMapView: UIViewRepresentable {
                 let focused = pin.id == focusedItemId
                 let art = RexMapMarkerArt.pin(
                     tint: pin.tint,
-                    symbol: showGlyphs ? pin.symbol : nil,
+                    symbol: pin.symbol,
                     focused: focused,
                     name: showNames ? pin.title : nil
                 )
@@ -481,10 +507,8 @@ struct GoogleMapView: UIViewRepresentable {
             let span = Double(mapView.projection.visibleRegion().farLeft.latitude
                               - mapView.projection.visibleRegion().nearLeft.latitude)
             let metres = abs(span) * 111_000
-            let glyphs = metres <= GoogleMapView.glyphSpanMeters
             let names = metres <= GoogleMapView.nameSpanMeters
-            guard glyphs != showGlyphs || names != showNames else { return }
-            showGlyphs = glyphs
+            guard names != showNames else { return }
             showNames = names
             // The grouping has not changed, only how each pin is drawn.
             for (_, marker) in drawn {
