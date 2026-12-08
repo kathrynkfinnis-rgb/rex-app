@@ -1048,9 +1048,13 @@ struct ItemDetailView: View {
     /// cached, and nobody has asked in the last ninety days.
     private func loadPlaceDetails(_ item: RexItem) async {
         let category = RexCategory(rawType: item.type)
+        // Dec 7 — the VENUE, not the item's own identity. An event's
+        // external id is now "<venue place id>#<title>" so that two plays at
+        // one theatre are two rows (see RexEventIdentity); the Google lookup
+        // still wants the theatre, whose hours and photos belong on a page
+        // about a play there.
         guard category == .place || category == .event,
-              item.external_source == "google_places",
-              let placeId = item.external_id, !placeId.isEmpty
+              let placeId = item.googleVenuePlaceId, !placeId.isEmpty
         else { return }
 
         if let fetchedAt = item.details_fetched_at,
@@ -3099,7 +3103,7 @@ enum RexExternalLink {
             // real listing. Anything typed by hand falls back to a search for
             // the name and address — not guaranteed, but it lands right far
             // more often than it doesn't.
-            if item.external_source == "google_places", let id = item.external_id, !id.isEmpty {
+            if let id = item.googleVenuePlaceId, !id.isEmpty {
                 return make("https://www.google.com/maps/search/?api=1&query=\(esc(item.title))&query_place_id=\(esc(id))",
                             "See on Google Maps", "mappin.and.ellipse")
             }

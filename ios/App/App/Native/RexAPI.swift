@@ -2323,8 +2323,22 @@ final class RexAPI {
         // anything that already existed threw a raw Postgres 23505 straight
         // at the user ("Couldn't create this item... duplicate key value
         // violates unique constraint"). Look it up first and reuse it.
-        let resolvedExternalId = externalId ?? hit?.externalId
         let resolvedExternalSource = externalSource ?? hit?.externalSource
+        // Dec 7 — an event is the production, not the theatre. See
+        // RexEventIdentity: Google Places answers an event search with the
+        // venue, so filing an event under the venue's place id made every
+        // play at the Young Vic one row, and adding the second one silently
+        // returned the first instead of saving anything.
+        //
+        // Composed before the lookup as well as before the insert, because
+        // the lookup is the half that was doing the damage.
+        let rawExternalId = externalId ?? hit?.externalId
+        let resolvedExternalId: String? = {
+            guard type == "event", resolvedExternalSource == "google_places",
+                  let rawExternalId, !rawExternalId.isEmpty
+            else { return rawExternalId }
+            return RexEventIdentity.compose(venuePlaceId: rawExternalId, title: title)
+        }()
         if let resolvedExternalId, let resolvedExternalSource,
            let existingId = try? await findItem(externalId: resolvedExternalId, externalSource: resolvedExternalSource) {
             return existingId
@@ -2396,7 +2410,9 @@ final class RexAPI {
         body["subtitle"] = subtitle?.isEmpty == false ? subtitle : NSNull()
         body["address"] = address?.isEmpty == false ? address : NSNull()
         if let hit {
-            body["external_id"] = hit.externalId
+            // The composed one for an event, the catalogue's own for
+            // everything else — see the note at the top of this method.
+            body["external_id"] = resolvedExternalId ?? hit.externalId
             body["external_source"] = hit.externalSource
             body["image_url"] = hit.imageURL ?? NSNull()
             // Oct 5 — a catalogue's own words, translated into ours. Without
@@ -2428,7 +2444,9 @@ final class RexAPI {
         // guessed — it's already one of ours, so it needs no translating.
         if let genre, !genre.isEmpty { body["genre"] = genre }
         if let linkURL, !linkURL.isEmpty { body["link_url"] = linkURL }
-        if let externalId { body["external_id"] = externalId }
+        // Same composition as the hit branch above, for the callers that pass
+        // an external id directly rather than a whole search hit.
+        if externalId != nil { body["external_id"] = resolvedExternalId ?? externalId }
         if let externalSource { body["external_source"] = externalSource }
         if let imageURL { body["image_url"] = imageURL }
         if let lat { body["lat"] = lat }

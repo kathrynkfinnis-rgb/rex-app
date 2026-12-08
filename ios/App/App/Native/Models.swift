@@ -859,3 +859,65 @@ struct FoundPerson: Codable, Identifiable, Hashable {
 
     var name: String { display_name?.isEmpty == false ? display_name! : username }
 }
+
+/// Dec 7 — an event's identity.
+///
+/// "I have previously put in a play (Eurotrash) at the young vic and then
+/// inputted another play at the young vic and it's overridden my previous
+/// input but kept the Eurotrash in the title." (Phoebe, 2 December)
+///
+/// Every event in Rex arrives through Google Places, because that is the only
+/// catalogue the app searches for one — there is no Ticketmaster, whatever
+/// the note in createItem has been promising since July. Google Places knows
+/// venues. So an event was being filed under the VENUE's place id, which
+/// means every play at the Young Vic is the same row: createItem looked up
+/// the external id, found Eurotrash, returned it, and the second play became
+/// a second Rex on the first play. Her input was not saved anywhere. It was
+/// pointed at something else.
+///
+/// It is also why "events like theatre shows and plays are not coming up when
+/// searched", the same afternoon. Searching an event searches Places, Places
+/// answers with the theatre, and the production was never a thing the app
+/// could find because it was never a thing the app stored.
+///
+/// So an event is the production AND the venue, and its external id says so:
+/// "<venue place id>#<the title, flattened>". The dedupe that matters still
+/// works — two people adding the same play at the same theatre land on one
+/// row — and the one that was destroying work does not.
+///
+/// The venue id stays recoverable because it is genuinely useful: the Young
+/// Vic's opening hours, photos and Google listing all belong on a page about
+/// a play there. Everything before the "#" is the venue; see `venuePlaceId`.
+enum RexEventIdentity {
+    /// Google place ids are base64-ish and never contain "#", so it is safe
+    /// as a separator and safe to split on.
+    static let separator: Character = "#"
+
+    static func compose(venuePlaceId: String, title: String) -> String {
+        let flattened = title.lowercased()
+            .unicodeScalars
+            .filter { CharacterSet.alphanumerics.contains($0) }
+            .reduce(into: "") { $0.unicodeScalars.append($1) }
+        guard !flattened.isEmpty else { return venuePlaceId }
+        return "\(venuePlaceId)\(separator)\(flattened)"
+    }
+
+    /// The venue out of an event's composed id, or the id unchanged for
+    /// everything that was never composed — which is every place, and every
+    /// event stored before today.
+    static func venuePlaceId(from externalId: String?) -> String? {
+        guard let externalId, !externalId.isEmpty else { return nil }
+        let venue = externalId.split(separator: separator, maxSplits: 1).first.map(String.init)
+        return (venue?.isEmpty == false) ? venue : nil
+    }
+}
+
+extension RexItem {
+    /// The Google place this item sits at, for the calls that genuinely want
+    /// a venue: place details, and the "See on Google Maps" link. An event
+    /// carries its venue behind its own identity — see RexEventIdentity.
+    var googleVenuePlaceId: String? {
+        guard external_source == "google_places" else { return nil }
+        return RexEventIdentity.venuePlaceId(from: external_id)
+    }
+}
