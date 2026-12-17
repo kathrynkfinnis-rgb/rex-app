@@ -1,3 +1,15 @@
+# Dec 17 — two font changes, one of them a fix.
+#
+# font-src named api.fontshare.com, which serves the CSS, not the font files:
+# those come from cdn.fontshare.com, so every @font-face on the site was
+# blocked and the legal pages had been falling back to Georgia and the system
+# sans since 16 October. Visible in the console as three blocked requests per
+# page load, and visible on the page if you knew what Sentient looked like.
+#
+# The landing page is on Archivo and DM Sans from Google Fonts now, so those
+# two origins are allowed as well: googleapis for the stylesheet, gstatic for
+# the files. The legal pages still use Switzer and Sentient, hence both.
+#
 # Oct 16, security review (F22) — the site sent only two of these.
 #
 # Content-Security-Policy is the one that earns its keep: with no script-src,
@@ -18,7 +30,7 @@
   X-Frame-Options: DENY
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   Permissions-Policy: camera=(), microphone=(), geolocation=(), interest-cohort=()
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://api.fontshare.com; font-src https://api.fontshare.com; img-src 'self' https: data:; connect-src 'self' https://uhpzkbkwxcgqfxmlyktj.supabase.co; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://api.fontshare.com https://fonts.googleapis.com; font-src https://cdn.fontshare.com https://fonts.gstatic.com; img-src 'self' https: data:; connect-src 'self' https://uhpzkbkwxcgqfxmlyktj.supabase.co; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'
 
 /admin.html
   X-Robots-Tag: noindex, nofollow

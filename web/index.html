@@ -1,12 +1,133 @@
-<!doctype html>
-<html lang="en">
+<!DOCTYPE html>
+<html lang="en-GB">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rex — recommendations from people you actually trust</title>
-<meta name="description" content="Tired of scrolling back through chats to find what your friend recommended? Rex keeps the books, films, restaurants and recipes your friends love, in one place.">
-<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=switzer@400,500,600,700&f[]=sentient@400,500,700&display=swap">
-<link rel="stylesheet" href="/styles.css">
+<meta name="claude:search" content="A landing page for Rex, an iPhone app for saving recommendations from friends. It shows app screens in phone frames, colour-coded feature cards, a how-it-works list and a privacy section, with App Store download buttons. Similar to an app marketing homepage.">
+<meta name="description" content="Rex keeps the restaurants, books, trips and more that your friends recommend in one place. Free on iPhone.">
+<style>
+:root{color-scheme:light;
+  --bg:#F8F8F5; --sage:#E8EFE3; --green:#1E3B2C; --ink:#1B1F1C; --muted:#5A605B; --line:#E2E4DE;
+  --place:#C3DCD9; --place-d:#245650; --book:#BDCFEF; --book-d:#2B4F96; --trip:#EEC8B6; --trip-d:#8A3E1C;
+  --list:#CEC9E0; --list-d:#5E5292; --pod:#C9CCEE; --pod-d:#3F468F; --tv:#EDB5AE; --tv-d:#B03B32;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:'DM Sans',system-ui,sans-serif;font-size:17px;line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+img{max-width:100%;display:block}
+.wrap{max-width:1120px;margin:0 auto;padding:0 24px}
+h1,h2,h3{font-family:'Archivo','Archivo Black',sans-serif;font-weight:900;color:var(--green);margin:0;letter-spacing:-0.01em}
+
+/* header */
+header{position:sticky;top:0;z-index:10;background:rgba(248,248,245,0.92);backdrop-filter:saturate(1.4) blur(10px);-webkit-backdrop-filter:saturate(1.4) blur(10px);border-bottom:1px solid transparent;transition:border-color .2s}
+header.scrolled{border-bottom-color:var(--line)}
+.nav{display:flex;align-items:center;justify-content:space-between;height:68px}
+.nav .logo img{height:38px;width:auto}
+.nav nav{display:flex;align-items:center;gap:26px;font-size:15px}
+.nav nav a{text-decoration:none;color:var(--muted)}
+.nav nav a:hover{color:var(--green)}
+.nav .get{background:var(--green);color:#fff;padding:9px 16px;border-radius:999px;font-weight:700}
+.nav .get:hover{color:#fff;background:#14291F}
+
+/* hero */
+.hero{background:linear-gradient(180deg,var(--bg) 0%,var(--sage) 100%);overflow:hidden}
+.hero .wrap>*{min-width:0}
+.hero .wrap{display:grid;grid-template-columns:1.05fr 1fr;gap:40px;align-items:center;padding-top:64px;padding-bottom:0}
+.hero h1{font-size:clamp(40px,5.4vw,64px);line-height:1.03}
+.hero p.lede{font-size:20px;color:var(--muted);max-width:30em;margin:22px 0 30px}
+.ctas{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.btn{display:inline-flex;align-items:center;gap:10px;height:54px;padding:0 22px;border-radius:14px;font-weight:700;font-size:16px;text-decoration:none;transition:transform .15s ease}
+.btn:hover{transform:translateY(-1px)}
+.btn-store{background:#000;color:#fff}
+.btn-store small{display:block;font-size:11px;font-weight:500;line-height:1;opacity:.85}
+.btn-store span{line-height:1.1;font-size:18px}
+.btn-ghost{background:#fff;color:var(--green);border:1.5px solid var(--line)}
+.note{margin-top:16px;font-size:14px;color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:28px}
+.chip{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+.phones{position:relative;height:640px;margin-bottom:-90px}
+.phone{position:absolute;width:280px;border-radius:44px;background:#1B1F1C;padding:8px;box-shadow:0 30px 70px rgba(30,59,44,.28)}
+.phone img{border-radius:37px;width:100%;height:auto}
+.phone::after{content:"";position:absolute;top:18px;left:50%;transform:translateX(-50%);width:84px;height:24px;border-radius:12px;background:#0B0C0B}
+.phone.c{left:50%;transform:translateX(-50%);top:0;z-index:3}
+.phone.l{left:0;top:70px;transform:rotate(-6deg) scale(.88);z-index:2}
+.phone.r{right:0;top:70px;transform:rotate(6deg) scale(.88);z-index:1}
+
+/* card-style feature blocks */
+section{padding:110px 0}
+.kicker{font-size:13px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:12px}
+.sec-head h2{font-size:clamp(32px,4vw,46px);line-height:1.08;max-width:16em}
+.sec-head p{color:var(--muted);font-size:19px;max-width:34em;margin:16px 0 0}
+.features{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;margin-top:48px}
+.rcard{border-radius:24px;padding-left:10px;border:1.5px solid transparent}
+.rcard .strip{height:34px;display:flex;align-items:center;gap:7px;padding:0 16px 0 12px;font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
+.rcard .strip .e{margin-left:auto;font-size:17px;letter-spacing:0}
+.rcard .body{background:#fff;border-radius:21px;padding:22px 22px 24px;min-height:200px}
+.rcard h3{font-size:22px;color:var(--ink);margin-bottom:10px}
+.rcard p{margin:0;color:var(--muted);font-size:16px}
+.c-place{background:var(--place);border-color:#AECFCB}.c-place .strip{color:var(--place-d)}
+.c-book{background:var(--book);border-color:#A8C0EA}.c-book .strip{color:var(--book-d)}
+.c-trip{background:var(--trip);border-color:#E8B9A4}.c-trip .strip{color:var(--trip-d)}
+
+/* how it works */
+.how{background:#fff}
+.how .wrap{display:grid;grid-template-columns:1fr 1fr;gap:64px;align-items:center}
+.steps{list-style:none;padding:0;margin:36px 0 0;display:grid;gap:22px}
+.steps li{display:grid;grid-template-columns:46px 1fr;gap:16px;align-items:start}
+.steps .n{width:46px;height:46px;border-radius:15px;display:flex;align-items:center;justify-content:center;font-family:'Archivo','Archivo Black';font-weight:900;font-size:19px;color:var(--green)}
+.steps b{display:block;font-size:18px;margin-bottom:2px}
+.steps span{color:var(--muted);font-size:16px}
+.how .phone{position:relative;width:300px;margin:0 auto;transform:none}
+
+/* data */
+.data{background:var(--green);color:#E8EFE3}
+.data h2{color:#fff}
+.data .wrap{display:grid;grid-template-columns:1.1fr 1fr;gap:48px;align-items:center}
+.data p{color:#C9D6CC;font-size:18px;margin:16px 0 0}
+.data ul{list-style:none;margin:0;padding:0;display:grid;gap:14px}
+.data li{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:16px 18px;display:flex;gap:12px;align-items:center;font-weight:500;color:#fff}
+.data li svg{flex-shrink:0}
+.data a{color:#fff}
+
+/* closing */
+.cta-end{text-align:center;background:var(--sage)}
+.cta-end h2{font-size:clamp(32px,4vw,46px)}
+.cta-end p{color:var(--muted);font-size:19px;margin:14px auto 28px;max-width:28em}
+.cta-end .ctas{justify-content:center}
+
+footer{padding:40px 0;font-size:14px;color:var(--muted);border-top:1px solid var(--line)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-items:center}
+footer nav{display:flex;gap:20px}
+footer a{text-decoration:none}
+footer a:hover{color:var(--green)}
+
+.reveal{opacity:0;transform:translateY(16px);transition:opacity .6s ease,transform .6s ease}
+.reveal.in{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){.reveal{opacity:1;transform:none;transition:none}.btn{transition:none}}
+
+@media (max-width:900px){
+  .nav nav a:not(.get){display:none}
+  .hero .wrap,.how .wrap,.data .wrap{grid-template-columns:1fr}
+  .hero .wrap{padding-top:40px;text-align:left}
+  .phones{height:520px;margin-top:10px}
+  .phone{width:230px}
+  .phone.l{left:-10px}.phone.r{right:-10px}
+  .features{grid-template-columns:1fr}
+  section{padding:80px 0}
+  .how .phone{width:260px}
+}
+@media (max-width:520px){
+  .hero h1{font-size:31px}
+  .hero p.lede{font-size:18px}
+  .phones{height:470px}
+  .phone{width:210px}
+  .phone.l,.phone.r{top:60px;transform:scale(.8)}
+  .phone.l{left:-60px;transform:rotate(-6deg) scale(.8)}.phone.r{right:-60px;transform:rotate(6deg) scale(.8)}
+}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@800;900&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap">
 <link rel="icon" href="/favicon.png">
 <link rel="apple-touch-icon" href="/icon-180.png">
 <link rel="canonical" href="https://find-rex.com/">
@@ -27,47 +148,137 @@
 <meta property="og:image:height" content="1200">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://find-rex.com/og-default.png">
+<!-- Dec 17 — the whole page below the hero is .reveal, which starts at
+     opacity 0 and is turned on by landing.js. If that script never runs —
+     blocked, failed, a crawler that does not execute it — the page is a
+     headline and nothing else. This is the one line that makes it degrade
+     to "no animation" instead of "no content". -->
+<noscript><style>.reveal{opacity:1!important;transform:none!important}</style></noscript>
 </head>
 <body>
-<header class="site"><div class="wrap">
-  <a class="brand" href="/"><img class="mark" src="/dinologo.png" alt=""><img class="word" src="/wordmark.png" alt="Rex"></a>
-  <nav class="site">
-    <a href="/privacy.html">Privacy</a>
-    <a href="/terms.html">Terms</a>
-    <a href="/support.html">Support</a>
-  </nav>
-</div></header>
-<main><div class="wrap">
 
-  <h1>Recommendations from people you actually trust.</h1>
-  <p class="lede">The restaurant your sister raved about. The book your friend couldn't put down. The trip worth copying stop by stop. Rex keeps them all in one place — from the people you know, not an algorithm.</p>
-
-  <div class="btns">
-    <a class="btn" href="/app">Download on the App Store</a>
-    <a class="btn secondary" href="mailto:support@find-rex.com">Get in touch</a>
+<header id="top">
+  <div class="wrap nav">
+    <a class="logo" href="/" aria-label="Rex home"><img src="/logo-lockup.png" alt="Rex"></a>
+    <nav aria-label="Main">
+      <a href="#how">How it works</a>
+      <a href="#data">Your data</a>
+      <a href="/support.html">Support</a>
+      <a class="get" href="/app">Get Rex</a>
+    </nav>
   </div>
-  <p class="muted" style="margin-top:.9rem;font-size:.9rem">Free on iPhone, and needs iOS 18 or later.</p>
+</header>
 
-  <figure class="shot">
-    <img src="/phones.jpg" alt="Three iPhones showing Rex: a feed of friends' recommendations, a trip to Cartagena with its stops, and a map of saved places across London." width="1312" height="1050">
-  </figure>
-
-  <div class="points">
-    <div class="point"><h3>Friends, not strangers</h3><p>Every recommendation comes from someone you chose to follow, with their own rating and their own words.</p></div>
-    <div class="point"><h3>Everything in one place</h3><p>Places, books, films, TV, podcasts, recipes and events — saved, searchable, and on a map.</p></div>
-    <div class="point"><h3>Trips and lists</h3><p>Build a trip stop by stop, or a list worth passing on, and share the whole thing with a link.</p></div>
+<main>
+<section class="hero" style="padding:0">
+  <div class="wrap">
+    <div class="reveal">
+      <h1>Recommendations from people you actually trust.</h1>
+      <p class="lede">The restaurant your sister raved about, the book a friend couldn’t put down, the trip worth copying. Rex keeps every tip from the people you know in one place, with no algorithm deciding what you see.</p>
+      <div class="ctas">
+        <a class="btn btn-store" href="/app">
+          <svg width="22" height="26" viewBox="0 0 384 512" fill="#fff" aria-hidden="true"><path d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z"/></svg>
+          <span><small>Download on the</small>App Store</span>
+        </a>
+        <a class="btn btn-ghost" href="mailto:support@find-rex.com">Get in touch</a>
+      </div>
+      <p class="note">Free on iPhone · needs iOS 18 or later</p>
+      <div class="chips" aria-label="What you can Rex">
+        <span class="chip" style="background:var(--place);color:var(--place-d)">Places</span>
+        <span class="chip" style="background:var(--book);color:var(--book-d)">Books</span>
+        <span class="chip" style="background:var(--trip);color:var(--trip-d)">Trips</span>
+        <span class="chip" style="background:var(--list);color:var(--list-d)">Lists</span>
+        <span class="chip" style="background:var(--pod);color:var(--pod-d)">Podcasts</span>
+        <span class="chip" style="background:var(--tv);color:var(--tv-d)">TV &amp; films</span>
+      </div>
+    </div>
+    <div class="phones" aria-hidden="true">
+      <div class="phone l"><img src="/hero-feed.webp" alt=""></div>
+      <div class="phone c"><img src="/hero-trip.webp" alt=""></div>
+      <div class="phone r"><img src="/hero-map.webp" alt=""></div>
+    </div>
   </div>
+</section>
 
-  <h2>How it works</h2>
-  <p>Rex something you loved and it appears in your friends' feed. Save theirs to your own list for later. Ask the people you trust a question — a blast — and collect their answers in one place. When you're planning a weekend somewhere, open the map and everything anyone has recommended nearby is already on it.</p>
+<section id="features">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="kicker">Why Rex</div>
+      <h2>Every tip your friends give you, finally kept somewhere.</h2>
+    </div>
+    <div class="features">
+      <article class="rcard c-place reveal">
+        <div class="strip"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2 19c0-3.6 3.1-6 7-6s7 2.4 7 6"/><circle cx="17" cy="9" r="2.8"/></svg>Friends<span class="e" aria-hidden="true">❤️</span></div>
+        <div class="body"><h3>Friends, not strangers</h3><p>Everything in your feed comes from someone you chose to follow, with their own rating and what they actually thought.</p></div>
+      </article>
+      <article class="rcard c-book reveal">
+        <div class="strip"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><path d="M3 5c3-1.5 6-1.5 9 1 3-2.5 6-2.5 9-1v14c-3-1.5-6-1.5-9 1-3-2.5-6-2.5-9-1z"/><path d="M12 6v14"/></svg>All in one<span class="e" aria-hidden="true">💯</span></div>
+        <div class="body"><h3>Everything in one place</h3><p>Places, books, films, TV, podcasts, recipes and events: saved, searchable and pinned on a map.</p></div>
+      </article>
+      <article class="rcard c-trip reveal">
+        <div class="strip"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="16" height="14" rx="2"/><path d="M9 7V5a3 3 0 0 1 6 0v2"/></svg>Trips &amp; lists<span class="e" aria-hidden="true">✈️</span></div>
+        <div class="body"><h3>Trips and lists</h3><p>Build a trip stop by stop, or a list worth passing on, and share it with anyone by link.</p></div>
+      </article>
+    </div>
+  </div>
+</section>
 
-  <h2>Your data</h2>
-  <p>Rex doesn't sell your data or run ads. You can download everything we hold about you, or delete your account and all of it, from inside the app: Profile → Settings → Your data &amp; privacy. The <a href="/privacy.html">Privacy Policy</a> explains the rest in plain terms.</p>
-</div></main>
-<footer class="site"><div class="wrap">
-  <p>Rex is made by Three Lines Studios Ltd.<br>
-  Questions, or something to report? <a href="mailto:support@find-rex.com">support@find-rex.com</a></p>
-  <p><a href="/privacy.html">Privacy Policy</a> &middot; <a href="/terms.html">Terms of Service</a> &middot; <a href="/support.html">Support</a></p>
-</div></footer>
+<section class="how" id="how">
+  <div class="wrap">
+    <div class="reveal">
+      <div class="kicker">How it works</div>
+      <h2 style="font-size:clamp(32px,4vw,46px);line-height:1.08">Rex it, save it, go.</h2>
+      <ol class="steps">
+        <li><div class="n" style="background:var(--place)">1</div><div><b>Rex what you loved</b><span>Post a place, book or show and it lands in your friends’ feeds.</span></div></li>
+        <li><div class="n" style="background:var(--book)">2</div><div><b>Save their picks</b><span>Keep anything a friend recommends so it’s there when you need it.</span></div></li>
+        <li><div class="n" style="background:var(--list)">3</div><div><b>Send a blast</b><span>Ask the people you trust a question and collect their answers in one place.</span></div></li>
+        <li><div class="n" style="background:var(--trip)">4</div><div><b>Open the map</b><span>Planning a day out or a trip? See every recommendation nearby.</span></div></li>
+      </ol>
+    </div>
+    <div class="phone reveal" aria-hidden="true"><img src="/how-map.webp" alt=""></div>
+  </div>
+</section>
+
+<section class="data" id="data">
+  <div class="wrap">
+    <div class="reveal">
+      <div class="kicker" style="color:#9FB7A6">Your data</div>
+      <h2 style="font-size:clamp(30px,3.6vw,42px);line-height:1.1">Your recommendations stay yours.</h2>
+      <p>Download or delete everything Rex holds about you from Profile → Settings → Your data &amp; privacy. The <a href="/privacy.html">Privacy Policy</a> has the details.</p>
+    </div>
+    <ul class="reveal">
+      <li><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#A9D3B4" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>We never sell your data</li>
+      <li><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#A9D3B4" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>No ads, ever</li>
+      <li><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#A9D3B4" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>Download or delete it all, any time</li>
+    </ul>
+  </div>
+</section>
+
+<section class="cta-end">
+  <div class="wrap reveal">
+    <h2>Never lose a good recommendation again.</h2>
+    <p>Rex is free on iPhone. Bring your friends and start saving what they love.</p>
+    <div class="ctas">
+      <a class="btn btn-store" href="/app">
+        <svg width="22" height="26" viewBox="0 0 384 512" fill="#fff" aria-hidden="true"><path d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z"/></svg>
+        <span><small>Download on the</small>App Store</span>
+      </a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>Rex is made by Three Lines Studios Ltd. Questions or something to report? <a href="mailto:support@find-rex.com" style="text-decoration:underline">support@find-rex.com</a></div>
+    <nav aria-label="Legal">
+      <a href="/privacy.html">Privacy Policy</a>
+      <a href="/terms.html">Terms of Service</a>
+      <a href="/support.html">Support</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="/landing.js" defer></script>
 </body>
 </html>
