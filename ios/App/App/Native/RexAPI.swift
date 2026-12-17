@@ -5534,6 +5534,76 @@ final class RexAPI {
         }
     }
 
+    /// Dec 17 — "would also like to be able to like comments."
+    ///
+    /// The pair above, for the other two comment tables. `isWant` picks
+    /// which, the same switch writeComment already makes: a comment on a
+    /// want lives in want_comments and a comment on a Rex in
+    /// recommendation_comments, so each has its own likes table.
+    ///
+    /// A failure returns an empty map rather than throwing, as the blast
+    /// version does: a comment whose like count won't load should still be
+    /// readable, and the count is the least important thing on the row.
+    private func commentLikesTable(isWant: Bool) -> String {
+        isWant ? "want_comment_likes" : "recommendation_comment_likes"
+    }
+
+    func fetchCommentLikes(commentIds: [String], isWant: Bool) async throws -> [String: (count: Int, likedByMe: Bool)] {
+        guard !commentIds.isEmpty else { return [:] }
+        let token = try await validToken()
+        let table = commentLikesTable(isWant: isWant)
+        var components = URLComponents(url: baseURL.appendingPathComponent("/rest/v1/\(table)"), resolvingAgainstBaseURL: false)!
+        components.queryItems = [
+            URLQueryItem(name: "select", value: "comment_id,user_id"),
+            URLQueryItem(name: "comment_id", value: "in.(\(commentIds.joined(separator: ",")))"),
+        ]
+        var request = URLRequest(url: components.url!)
+        request.setValue(anonKey, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, http.statusCode < 400 else { return [:] }
+        struct Row: Codable { let comment_id: String; let user_id: String }
+        let rows = (try? JSONDecoder().decode([Row].self, from: data)) ?? []
+        let me = currentUserId
+        var out: [String: (count: Int, likedByMe: Bool)] = [:]
+        for row in rows {
+            var entry = out[row.comment_id] ?? (0, false)
+            entry.count += 1
+            if row.user_id == me { entry.likedByMe = true }
+            out[row.comment_id] = entry
+        }
+        return out
+    }
+
+    func setCommentLike(commentId: String, isWant: Bool, liked: Bool) async throws {
+        let token = try await validToken()
+        guard let userId = currentUserId else { throw RexAPIError.notSignedIn }
+        let table = commentLikesTable(isWant: isWant)
+        var components = URLComponents(url: baseURL.appendingPathComponent("/rest/v1/\(table)"), resolvingAgainstBaseURL: false)!
+        var request: URLRequest
+        if liked {
+            request = URLRequest(url: components.url!)
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: ["comment_id": commentId, "user_id": userId])
+        } else {
+            components.queryItems = [
+                URLQueryItem(name: "comment_id", value: "eq.\(commentId)"),
+                URLQueryItem(name: "user_id", value: "eq.\(userId)"),
+            ]
+            request = URLRequest(url: components.url!)
+            request.httpMethod = "DELETE"
+        }
+        request.setValue(anonKey, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, http.statusCode < 400 else {
+            throw RexAPIError.server(friendlyError(data, fallback: "Couldn't save that like."))
+        }
+    }
+
     /// #132 — reply to a blast. suggested_item_id is left null; the compose
     /// UI is plain text only for now (see RequestComment's doc comment).
     func createRequestComment(

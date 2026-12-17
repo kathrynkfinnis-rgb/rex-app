@@ -9,6 +9,10 @@ struct LikesCommentsView: View {
     /// comment icon opens this in a sheet, and someone who tapped "comment"
     /// wants to type, not find the box.
     var focusOnAppear: Bool = false
+    /// Harness only (-RexCommentHarness). Comments to render instead of
+    /// fetching any, so the row's layout can be looked at without a session
+    /// — the same reason CardLayoutHarness exists. nil everywhere real.
+    var previewComments: [RexComment]? = nil
 
     /// Wants keep their likes and comments in their own tables
     /// (want_likes / want_comments, 5 Sept) — the synthetic "want-<id>"
@@ -363,6 +367,11 @@ struct LikesCommentsView: View {
     }
 
     private func load() async {
+        if let previewComments {
+            comments = previewComments
+            isLoading = false
+            return
+        }
         isLoading = true
         if let wantId {
             async let likes = try? RexAPI.shared.fetchWantLikeState(wantIds: [wantId])
@@ -383,7 +392,43 @@ struct LikesCommentsView: View {
             }
             comments = (loadedComments ?? []).filter { !RexAPI.shared.hiddenUsers.contains($0.user_id) }
         }
+        await loadCommentLikes()
         isLoading = false
+    }
+
+    /// Dec 17 — the like counts for the comments just loaded. A second
+    /// request rather than an embed: the counts live in their own table, and
+    /// the comments should appear whether or not this lands.
+    private func loadCommentLikes() async {
+        guard !comments.isEmpty else { return }
+        let likes = (try? await RexAPI.shared.fetchCommentLikes(
+            commentIds: comments.map(\.id), isWant: wantId != nil
+        )) ?? [:]
+        guard !likes.isEmpty else { return }
+        for index in comments.indices {
+            if let entry = likes[comments[index].id] {
+                comments[index].likeCount = entry.count
+                comments[index].likedByMe = entry.likedByMe
+            }
+        }
+    }
+
+    /// Optimistic, and rolled back on failure — the same shape as the Rex's
+    /// own like button above and the blast version in BlastDetailView.
+    private func toggleCommentLike(_ comment: RexComment) async {
+        guard let index = comments.firstIndex(where: { $0.id == comment.id }) else { return }
+        let next = !comments[index].likedByMe
+        comments[index].likedByMe = next
+        comments[index].likeCount = max(0, comments[index].likeCount + (next ? 1 : -1))
+        do {
+            try await RexAPI.shared.setCommentLike(
+                commentId: comment.id, isWant: wantId != nil, liked: next
+            )
+        } catch {
+            guard let back = comments.firstIndex(where: { $0.id == comment.id }) else { return }
+            comments[back].likedByMe = !next
+            comments[back].likeCount = max(0, comments[back].likeCount + (next ? -1 : 1))
+        }
     }
 
     /// Optimistic — the button responds immediately and rolls back on failure.
@@ -488,62 +533,100 @@ struct LikesCommentsView: View {
                     MentionedText(text: comment.body) { username in
                         Task { await openMention(username) }
                     }
-                    // Oct 14 — "can't reply to comments even when clicking
-                    // 'reply' button." It was eleven-point text with no
-                    // padding and no contentShape: a target about thirty
-                    // points by fourteen, sitting inside a row that also
-                    // carries a long-press context menu. Most taps landed
-                    // on the row. It gets a real target now, and the box it
-                    // opens appears with the keyboard, so a tap that does
-                    // register is unmistakable.
-                    Button {
-                        replyingTo = comment
-                        openComposer()
-                    } label: {
-                        Text("Reply")
-                            .font(RexFont.text(11.5, weight: .semibold))
-                            .foregroundStyle(RexColor.mutedForeground)
+                    // Dec 17 — "would also like to be able to like comments."
+                    //
+                    // Reply and the edit menu used to be stacked one per
+                    // line under the comment, which is why a two-word thread
+                    // took four rows. They are one row of actions now, and
+                    // the like sits at its head — the same heart, in the same
+                    // order, as the Rex's own actions further up the sheet
+                    // and a blast suggestion's in BlastDetailView.
+                    HStack(spacing: 0) {
+                        Button {
+                            Task { await toggleCommentLike(comment) }
+                        } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: comment.likedByMe ? "heart.fill" : "heart")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(comment.likedByMe ? RexColor.destructive : RexColor.mutedForeground)
+                                if comment.likeCount > 0 {
+                                    Text("\(comment.likeCount)")
+                                        .font(RexFont.text(11.5, weight: .semibold))
+                                        .foregroundStyle(RexColor.mutedForeground)
+                                        .monospacedDigit()
+                                }
+                            }
+                            // The padding is the tap target, on the label
+                            // rather than a minHeight on the glyph: a 44pt
+                            // frame inside the button is what made the feed
+                            // cards too tall, and this row sits in a list of
+                            // them.
                             .padding(.vertical, 6)
                             .padding(.trailing, RexSpacing.md)
                             .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(comment.likedByMe ? "Unlike this comment" : "Like this comment")
 
-                    // Dec 5 — "you should be able to edit your comments to go
-                    // back and change them" (Phoebe).
-                    //
-                    // You could. Edit and Delete have been on your own
-                    // comments since 17 September — behind a long press, in
-                    // the context menu below, which is where the app puts
-                    // "things you can do to this" and which nobody has ever
-                    // found here. This is the second time the same gap has
-                    // been reported as a missing feature: 7 November's "you
-                    // also can't delete or edit comments" was the blast
-                    // version, and that one really was missing, so wiring the
-                    // API looked like the whole answer. It wasn't.
-                    //
-                    // A control you can see, next to the one visible action
-                    // the row already has. The long press stays for anyone
-                    // who has learned it.
-                    if comment.user_id == RexAPI.shared.currentUserId, editingId == nil {
-                        Menu {
-                            Button {
-                                editDraft = comment.body
-                                editingId = comment.id
-                                editFocused = true
-                            } label: { Label("Edit", systemImage: "pencil") }
-                            Button(role: .destructive) {
-                                pendingDelete = comment
-                            } label: { Label("Delete", systemImage: "trash") }
+                        // Oct 14 — "can't reply to comments even when clicking
+                        // 'reply' button." It was eleven-point text with no
+                        // padding and no contentShape: a target about thirty
+                        // points by fourteen, sitting inside a row that also
+                        // carries a long-press context menu. Most taps landed
+                        // on the row. It gets a real target now, and the box it
+                        // opens appears with the keyboard, so a tap that does
+                        // register is unmistakable.
+                        Button {
+                            replyingTo = comment
+                            openComposer()
                         } label: {
-                            Image(systemName: "ellipsis")
-                                .font(.system(size: 12, weight: .semibold))
+                            Text("Reply")
+                                .font(RexFont.text(11.5, weight: .semibold))
                                 .foregroundStyle(RexColor.mutedForeground)
                                 .padding(.vertical, 6)
-                                .padding(.trailing, RexSpacing.lg)
+                                .padding(.trailing, RexSpacing.md)
                                 .contentShape(Rectangle())
                         }
-                        .accessibilityLabel("Edit or delete your comment")
+                        .buttonStyle(.plain)
+
+                        // Dec 5 — "you should be able to edit your comments to go
+                        // back and change them" (Phoebe).
+                        //
+                        // You could. Edit and Delete have been on your own
+                        // comments since 17 September — behind a long press, in
+                        // the context menu below, which is where the app puts
+                        // "things you can do to this" and which nobody has ever
+                        // found here. This is the second time the same gap has
+                        // been reported as a missing feature: 7 November's "you
+                        // also can't delete or edit comments" was the blast
+                        // version, and that one really was missing, so wiring the
+                        // API looked like the whole answer. It wasn't.
+                        //
+                        // A control you can see, next to the one visible action
+                        // the row already has. The long press stays for anyone
+                        // who has learned it.
+                        if comment.user_id == RexAPI.shared.currentUserId, editingId == nil {
+                            Menu {
+                                Button {
+                                    editDraft = comment.body
+                                    editingId = comment.id
+                                    editFocused = true
+                                } label: { Label("Edit", systemImage: "pencil") }
+                                Button(role: .destructive) {
+                                    pendingDelete = comment
+                                } label: { Label("Delete", systemImage: "trash") }
+                            } label: {
+                                Image(systemName: "ellipsis")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(RexColor.mutedForeground)
+                                    .padding(.vertical, 6)
+                                    .padding(.trailing, RexSpacing.lg)
+                                    .contentShape(Rectangle())
+                            }
+                            .accessibilityLabel("Edit or delete your comment")
+                        }
+
+                        Spacer(minLength: 0)
                     }
                 }
             }

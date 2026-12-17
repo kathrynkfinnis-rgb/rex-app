@@ -34,6 +34,12 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             window?.makeKeyAndVisible()
             return
         }
+        if UserDefaults.standard.bool(forKey: "RexCommentHarness") {
+            window?.rootViewController = UIHostingController(rootView: CommentRowHarness())
+            window?.overrideUserInterfaceStyle = .light
+            window?.makeKeyAndVisible()
+            return
+        }
         if UserDefaults.standard.bool(forKey: "RexShelfHarness") {
             window?.rootViewController = UIHostingController(rootView: ShelfTileHarness())
             window?.overrideUserInterfaceStyle = .light
@@ -938,5 +944,46 @@ struct HeaderHarness: View {
         }
     }
 }
-#endif
 
+/// Dec 17 — the comment thread, so the like button added alongside Reply can
+/// be looked at without a session. Reached only with `-RexCommentHarness 1`,
+/// and only in a DEBUG build.
+///
+/// Covers what the row has to survive: a liked comment and an unliked one, a
+/// count in double figures, one of your own (which also carries the edit
+/// menu), a reply indented under its parent, and a comment long enough to
+/// wrap past the actions row.
+struct CommentRowHarness: View {
+    private static func comment(
+        _ id: String, _ name: String, _ body: String,
+        likes: Int = 0, liked: Bool = false, parent: String? = nil, mine: Bool = false
+    ) -> RexComment {
+        RexComment(
+            id: id,
+            body: body,
+            created_at: "2026-12-17T09:00:00Z",
+            user_id: mine ? (RexAPI.shared.currentUserId ?? "me") : "u-\(id)",
+            profiles: RexProfile(username: name.lowercased(), display_name: name, avatar_url: nil),
+            parent_id: parent,
+            likeCount: likes,
+            likedByMe: liked
+        )
+    }
+
+    private static let comments: [RexComment] = [
+        comment("1", "sophieclarke", "Agreed — the galette is the one.", likes: 3),
+        comment("2", "ameliahart", "Went last week on your rec. Queue was out the door by 1pm, so go early.", likes: 12, liked: true),
+        comment("3", "jordanlee", "Same.", parent: "1"),
+        comment("4", "Kathryn", "Adding it to the Sunday list.", mine: true),
+        comment("5", "emmahayes", "This is exactly the sort of place I would never have found on my own, and now it is the only thing I want to eat.", likes: 1),
+    ]
+
+    var body: some View {
+        LikesCommentsView(
+            recommendationId: "harness",
+            previewComments: Self.comments
+        )
+        .padding(.horizontal, RexSpacing.md)
+    }
+}
+#endif

@@ -636,6 +636,13 @@ struct RexComment: Codable, Identifiable {
     /// parent, because a thread that nests forever is unreadable on a phone
     /// and the conversation is the same one either way.
     var parent_id: String?
+    /// Dec 17 — "would also like to be able to like comments." Filled in
+    /// after the fetch, exactly as RequestComment's pair are: the rows come
+    /// back from their own table and are merged in by id, so neither of
+    /// these is ever decoded (fetchComments decodes a private Row struct,
+    /// and a synthesised Codable init would throw on the missing keys).
+    var likeCount: Int = 0
+    var likedByMe: Bool = false
 }
 
 /// A weekly leaderboard entry from the top_rexxers_weekly RPC.
