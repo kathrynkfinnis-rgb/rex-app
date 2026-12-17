@@ -578,6 +578,22 @@ struct RexMapView: View {
     /// pops its info sheet the same as tapping the pin directly would.
     private func focusOn(_ request: MapFocusRequest?) async {
         guard let request else { return }
+        // Dec 17 — "when you click 'view on map' in the feed, it does not
+        // take you to the location of a place."
+        //
+        // ownFocus is set when you pick somewhere out of the map's own
+        // search, and nothing ever cleared it. The map is built with
+        // `ownFocus ?? focusRequest`, so from the first time you used that
+        // search until the app restarted, every later jump from a feed card
+        // handed GoogleMapView the stale request and the camera stayed put.
+        // The place card still opened — this function runs off the incoming
+        // request either way — which is what made it look like the button
+        // half-worked rather than like it was being ignored.
+        //
+        // Cleared for a trip as well as a place: both arrive from the tab
+        // bar, both are a new instruction, and a trip fit followed by a
+        // stale jump to one pin would be the same bug wearing a hat.
+        ownFocus = nil
         if let tripId = request.tripId {
             selectedPlace = nil
             followTrip(id: tripId, title: request.tripTitle ?? "Trip")
