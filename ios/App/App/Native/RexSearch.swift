@@ -638,7 +638,35 @@ enum RexSearch {
                     externalSource: "wikipedia",
                     title: title,
                     subtitle: firstSentence.map(String.init),
-                    imageURL: ((page["thumbnail"] as? [String: Any])?["source"] as? String),
+                    // Dec 27 — no picture from here, deliberately. "It's
+                    // better to have no image than the wrong one" (Kathryn),
+                    // deciding a question the data had just made concrete:
+                    // 105 of the 184 Stuff items in the table carry a
+                    // Wikimedia image, and the ones anybody complained about
+                    // are all this path. A "Water Table" for a toddler got
+                    // the H2O molecule diagram; "Puffy Pens" got a Notorious
+                    // B.I.G. record; "GUI GUI slime" got a basketball player.
+                    //
+                    // Not a bug in the lookup — it is what an encyclopaedia
+                    // search IS. gsrsearch matches words against articles,
+                    // and an article about the hydrological water table is a
+                    // genuinely good hit for the words "water table". No
+                    // amount of tuning teaches it which one you meant.
+                    //
+                    // This costs the box art the Oct 14 note below was added
+                    // for, and that is the trade accepted here: Wikipedia is
+                    // the last fallback, reached only when the nine-retailer
+                    // search AND Open Food Facts both came back empty, so
+                    // anything with a shop behind it already has a real
+                    // product picture. What is left is the items with no
+                    // retail presence — exactly where a word match is most
+                    // likely to be a concept rather than the thing.
+                    //
+                    // The article is still worth returning: its title and
+                    // first sentence name the thing, which is most of why
+                    // this fallback exists. Only the picture is dropped, and
+                    // the category mascot takes its place.
+                    imageURL: nil,
                     productURL: "https://en.wikipedia.org/wiki/\(slug)"
                 )
             }
@@ -1286,11 +1314,25 @@ enum RexSearch {
 
     /// iTunes. Works fine from the device — the Cloudflare IP block that
     /// affects our Worker doesn't apply here.
+    ///
+    /// Dec 27 — "titles of podcast episodes don't come up when you search just
+    /// the podcast itself" (Phoebe, build 118). entity=podcast returns shows
+    /// and only shows, so searching "The Rest Is History" offered the show and
+    /// nothing in it — and a podcast recommendation is very often one episode,
+    /// not seven years of back catalogue.
+    ///
+    /// Checked against iTunes rather than assumed, because the obvious fix is
+    /// the wrong one: entity=podcastEpisode with a SHOW's name as the term
+    /// returns nothing at all (0 results for "the rest is history"). Episodes
+    /// are reachable two ways — searching an episode's own title, which only
+    /// helps if you already know it, and looking up a show's id, which is the
+    /// shape of what was asked for. So the show is searched, then the top
+    /// show's episodes are looked up and listed under it.
     private static func podcasts(_ q: String) async throws -> [RexSearchHit] {
         let url = "https://itunes.apple.com/search?media=podcast&entity=podcast&limit=15&term=\(esc(q))"
         let json = try await getJSON(url)
         let results = json["results"] as? [[String: Any]] ?? []
-        return results.compactMap { r in
+        let shows: [RexSearchHit] = results.compactMap { r in
             let id = (r["collectionId"] ?? r["trackId"]).map { "\($0)" } ?? ""
             guard !id.isEmpty else { return nil }
             let genres = r["genres"] as? [String] ?? []
@@ -1301,6 +1343,51 @@ enum RexSearch {
                 subtitle: r["artistName"] as? String,
                 imageURL: r["artworkUrl600"] as? String ?? r["artworkUrl100"] as? String,
                 genre: genres.first(where: { $0 != "Podcasts" }) ?? r["primaryGenreName"] as? String
+            )
+        }
+
+        // Under the first show, not after all fifteen. The cuisine row made
+        // exactly this mistake on 8 October — appended to the end of a list
+        // that scrolls, so it was present and invisible unless you went
+        // looking. Whoever typed a show's name meant that show.
+        guard let top = shows.first,
+              let episodes = try? await podcastEpisodes(showId: top.externalId, show: top),
+              !episodes.isEmpty
+        else { return shows }
+        return [top] + episodes + shows.dropFirst()
+    }
+
+    /// The most recent episodes of one show. The lookup returns the show
+    /// itself as its first result (wrapperType "track"), which is already in
+    /// the list above, so only the podcastEpisode rows are kept.
+    ///
+    /// A distinct externalSource: an episode and a show are different things
+    /// and their ids come from different namespaces (trackId against
+    /// collectionId), so filing both under "itunes_podcast" would let one
+    /// collide with the other in the catalogue's (external_source,
+    /// external_id) unique constraint.
+    private static func podcastEpisodes(showId: String, show: RexSearchHit) async throws -> [RexSearchHit] {
+        let url = "https://itunes.apple.com/lookup?id=\(esc(showId))&media=podcast&entity=podcastEpisode&limit=8"
+        let json = try await getJSON(url)
+        let results = json["results"] as? [[String: Any]] ?? []
+        return results.compactMap { r in
+            guard (r["wrapperType"] as? String) == "podcastEpisode" else { return nil }
+            let id = r["trackId"].map { "\($0)" } ?? ""
+            guard !id.isEmpty, let name = r["trackName"] as? String, !name.isEmpty else { return nil }
+            // The show's name is the subtitle, so an episode is never a
+            // floating title you cannot place. Its date goes there too where
+            // iTunes gives one — episode titles repeat across years.
+            let released = (r["releaseDate"] as? String).map { String($0.prefix(4)) }
+            let under = [show.title, released].compactMap { $0 }.joined(separator: " \u{00B7} ")
+            return RexSearchHit(
+                externalId: id,
+                externalSource: "itunes_podcast_episode",
+                title: name,
+                subtitle: under,
+                // Episode art where there is any, else the show's.
+                imageURL: r["artworkUrl600"] as? String ?? r["artworkUrl160"] as? String
+                    ?? r["artworkUrl60"] as? String ?? show.imageURL,
+                genre: show.genre
             )
         }
     }

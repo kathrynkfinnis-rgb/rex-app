@@ -106,9 +106,19 @@ struct EditRexView: View {
     }
 
     /// The place shapes where a type of food is worth asking about.
+    ///
+    /// Dec 27 — narrowed to Restaurant with AddRexView.servesFood, and for
+    /// its reason; the two forms ask the same question and must not disagree
+    /// about when it is worth asking.
+    ///
+    /// A place already carrying a cuisine keeps the row whatever its shape,
+    /// or editing a bar that someone filed as Japanese would hide the chip
+    /// that is set — leaving a value you can see on the card and cannot
+    /// reach. Clearing it is then what removes the row, next time.
     private var servesFood: Bool {
         let shape = Set(rexGenreWithoutCuisines(genre))
-        return !shape.isDisjoint(with: ["Restaurant", "Pub", "Bar", "Café", "Bakery"])
+        if shape.contains("Restaurant") { return true }
+        return !Set(splitGenres(genre)).isDisjoint(with: Set(rexCuisines))
     }
 
     private var subcategorySelection: Binding<Set<String>> {

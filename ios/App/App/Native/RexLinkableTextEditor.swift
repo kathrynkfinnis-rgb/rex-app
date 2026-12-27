@@ -65,6 +65,23 @@ struct RexLinkableTextEditor: UIViewRepresentable {
         func textViewDidChange(_ textView: UITextView) {
             parent.text = textView.text
             placeholderLabel?.isHidden = !textView.text.isEmpty
+
+            // Dec 27 — "where there's more than 4 lines of text it doesn't go
+            // down enough to see the 5th line when typing" (Phoebe, build 114).
+            //
+            // The editor scrolls (isScrollEnabled above) and is capped at
+            // 110pt by its caller, which is about four lines of body text.
+            // Nothing ever scrolled it, so past the fourth line the caret sat
+            // below the visible area and you were typing blind — the text was
+            // all going in, you just could not see the line you were on.
+            //
+            // On the next runloop, not here: the frame is still growing
+            // towards its cap while this fires, and scrolling against a stale
+            // height lands in the wrong place on the line that crosses it.
+            DispatchQueue.main.async {
+                guard textView.window != nil else { return }
+                textView.scrollRangeToVisible(textView.selectedRange)
+            }
         }
 
         /// The selection menu, plus one item. Only offered when something is

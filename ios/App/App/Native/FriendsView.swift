@@ -24,6 +24,12 @@ struct FriendsView: View {
     @State private var searchMessage: String?
     @State private var searchTask: Task<Void, Never>?
     @State private var showingContacts = false
+    /// Dec 27 — "please could we hide the list of suggested friends unless
+    /// you click through a link that says suggested friends". The list is
+    /// friends-of-friends, so it can run long and it pushed your actual
+    /// friends, and any pending requests, below the fold. Collapsed by
+    /// default now; the count is on the link so it is still worth a tap.
+    @State private var showingSuggested = false
 
     private var myId: String? { RexAPI.shared.currentUserId }
 
@@ -121,7 +127,17 @@ struct FriendsView: View {
                     if !accepted.isEmpty { findFriendsCard }
                     let suggestedVisible = suggested.filter { !alreadyConnected($0.id) }
                     if !suggestedVisible.isEmpty {
-                        section("Suggested for you", rows: suggestedVisible.map { .suggested($0) })
+                        suggestedLink(count: suggestedVisible.count)
+                        if showingSuggested {
+                            // The rows without section()'s own header — the
+                            // link above is already the heading, and two of
+                            // them in a row read as two sections.
+                            VStack(spacing: 8) {
+                                ForEach(suggestedVisible.map { Row.suggested($0) }) { rowView($0) }
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 16)
+                        }
                     }
                     if !incoming.isEmpty { section("Requests for you", rows: incoming.map { .request($0) }) }
                     if !outgoing.isEmpty { section("Pending", rows: outgoing.map { .pending($0) }) }
@@ -294,6 +310,66 @@ struct FriendsView: View {
     }
 
     @ViewBuilder
+    /// Dec 27 — "see who your mutual friends are". A count is a fact about a
+    /// stranger; a name is a reason to add them, so the names lead and the
+    /// count only finishes the sentence when there are more than will fit.
+    ///
+    /// Two names in full, then "and N others" — three names is already wider
+    /// than the row, which has an avatar on its left and an Add button on its
+    /// right. Falls back to the count alone where mutual_names is nil, which
+    /// is every row until migration 20261227130000 has been run.
+    private func mutualLine(_ s: SuggestedFriend) -> String {
+        // Oct 4 — suggestions include active accounts as well as
+        // friends-of-friends, so a new account sees somebody rather than an
+        // empty screen. Those arrive with no mutuals, and "0 mutual friends"
+        // is a worse line than saying nothing — it reads as a reason not to
+        // add them.
+        guard s.mutual_count > 0 else { return "On Rex" }
+
+        guard let names = s.mutual_names, !names.isEmpty else {
+            return s.mutual_count == 1 ? "1 mutual friend" : "\(s.mutual_count) mutual friends"
+        }
+
+        switch names.count {
+        case 1:
+            return "Friends with \(names[0])"
+        case 2:
+            return "Friends with \(names[0]) and \(names[1])"
+        default:
+            let rest = names.count - 2
+            return "Friends with \(names[0]), \(names[1]) and \(rest) other\(rest == 1 ? "" : "s")"
+        }
+    }
+
+    /// The link that stands in for the suggested-friends list while it is
+    /// collapsed. Sits in the slot the section header used to occupy, so the
+    /// page reads the same whether it is open or shut. Not a NavigationLink:
+    /// the rows have Add buttons on them, and pushing a screen to tap one and
+    /// come back is more work than opening it in place.
+    private func suggestedLink(count: Int) -> some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) { showingSuggested.toggle() }
+        } label: {
+            HStack(spacing: 6) {
+                Text("Suggested friends (\(count))".uppercased())
+                    .font(.system(size: 11, weight: .semibold))
+                Image(systemName: showingSuggested ? "chevron.up" : "chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(RexColor.mutedForeground)
+            .padding(.horizontal, 16)
+            // The tap target, rather than a minHeight on the glyph — that is
+            // what made the feed cards too tall in November.
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.bottom, showingSuggested ? 0 : 8)
+        .accessibilityLabel("Suggested friends, \(count)")
+        .accessibilityHint(showingSuggested ? "Hides the list" : "Shows the list")
+    }
+
     private func section(_ title: String, rows: [Row], emptyText: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title.uppercased())
@@ -407,9 +483,7 @@ struct FriendsView: View {
                 // than an empty screen. Those arrive with no mutuals, and
                 // "0 mutual friends" is a worse line than saying nothing —
                 // it reads as a reason not to add them.
-                subtitle: s.mutual_count == 0
-                    ? "On Rex"
-                    : s.mutual_count == 1 ? "1 mutual friend" : "\(s.mutual_count) mutual friends"
+                subtitle: mutualLine(s)
             ) {
                 let pending = pendingActionIds.contains(profile.id)
                 Button {

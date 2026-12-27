@@ -15,6 +15,9 @@ struct CollectionsView: View {
     @State private var organisingTopics = false
     @State private var followed: [RexList] = []
     @State private var sharedWithMe: [RexList] = []
+    /// Dec 27 - collections sent to you by name, as opposed to ones you can
+    /// see because they happen to be friends-visible.
+    @State private var sentToMe: [RexSentList] = []
     @State private var owners: [String: RexProfileDetail] = [:]
     /// Contents of each collection, keyed by list id — drives the shelf
     /// thumbnails and the "x items" counts.
@@ -100,6 +103,7 @@ struct CollectionsView: View {
                     } else {
                         wishListsShelf
                         myCollectionsShelf
+                        sentToMeShelf
                         friendsCollectionsShelf
 
                         if !isSearching && wants.isEmpty && lists.isEmpty && friendsLists.isEmpty {
@@ -320,7 +324,63 @@ struct CollectionsView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Shelf 3: Friends' Collections
+    // MARK: - Shelf 3: Sent to you
+
+    /// Dec 27 — collections somebody sent you, as opposed to ones you can
+    /// see because they are friends-visible. The difference is that these
+    /// were addressed to you, and that is worth its own shelf: a
+    /// notification scrolls away, and without this the only route back to
+    /// something Phoebe sent is to remember she sent it.
+    ///
+    /// Above Friends' Collections rather than below, because the pile you
+    /// may browse is less urgent than the one handed to you.
+    private var sentToMeShelf: some View {
+        // A collection sent by someone who then made it friends-visible
+        // would otherwise be on this screen twice.
+        let alreadyShown = Set(friendsLists.map(\.id)).union(lists.map(\.id))
+        let matched = sentToMe.filter { !alreadyShown.contains($0.list.id) }
+        return Group {
+            if !matched.isEmpty {
+                shelf(title: "Sent to you", systemImage: "paperplane.fill") {
+                    ForEach(matched.prefix(8)) { sent in
+                        NavigationLink(value: CollectionRoute(listId: sent.list.id,
+                                                              name: sent.list.name,
+                                                              isMine: false)) {
+                            shelfTile(
+                                title: sent.list.name,
+                                count: 0,
+                                emoji: sent.list.emoji,
+                                authorInitial: String(sent.senderName.prefix(1)).uppercased(),
+                                authorName: sent.senderName,
+                                thumbnails: []
+                            )
+                            .overlay(alignment: .topLeading) {
+                                // Unopened, marked the way the rest of the
+                                // app marks unread rather than with a word.
+                                if sent.isUnseen {
+                                    Circle()
+                                        .fill(RexColor.primary)
+                                        .frame(width: 8, height: 8)
+                                        .padding(8)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .simultaneousGesture(TapGesture().onEnded {
+                            // Marked seen on the way in, so the dot does not
+                            // survive having read it. Failure is silent:
+                            // a dot that lingers is a smaller problem than
+                            // an error over a collection that opened fine.
+                            guard sent.isUnseen else { return }
+                            Task { try? await RexAPI.shared.markListShareSeen(sent.id) }
+                        })
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Shelf 4: Friends' Collections
 
     @ViewBuilder
     private var friendsCollectionsShelf: some View {
@@ -539,6 +599,11 @@ struct CollectionsView: View {
             lists = fl
             followed = ff
             sharedWithMe = fc
+            // Not in the group above, and not throwing: this table is new,
+            // so a build running against a database where the migration has
+            // not been applied yet would otherwise lose the whole screen
+            // rather than one shelf.
+            sentToMe = (try? await RexAPI.shared.fetchListsSentToMe()) ?? []
 
             // Credit whoever owns the collections you didn't make.
             let ownerIds = Array(Set((ff + fc).compactMap { $0.user_id }))

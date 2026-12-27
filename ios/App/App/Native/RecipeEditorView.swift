@@ -107,7 +107,15 @@ struct RecipeEditorView: View {
     @State private var pasteBuffer = ""
     @State private var loaded = false
 
-    @State private var photoSelection: PhotosPickerItem?
+    /// A cookbook spread is two pages; the edge function caps at the same
+    /// number and answers 400 above it.
+    static let maxRecipePages = 2
+
+    /// Dec 27 — a list, up to two: a recipe on a cookbook spread is two
+    /// pages. Camera capture stays one shot at a time; the library is where
+    /// "upload two photos" was asked for, and a two-shot camera flow is a
+    /// different piece of work.
+    @State private var photoSelection: [PhotosPickerItem] = []
     /// Oct 13 — "go direct to camera rather than having to take photo first."
     @State private var showCamera = false
     @State private var isImportingPhoto = false
@@ -159,7 +167,9 @@ struct RecipeEditorView: View {
                     .disabled(isImportingPhoto)
                 }
 
-                PhotosPicker(selection: $photoSelection, matching: .images) {
+                PhotosPicker(selection: $photoSelection,
+                             maxSelectionCount: RecipeEditorView.maxRecipePages,
+                             matching: .images) {
                     HStack(spacing: 4) {
                         Image(systemName: "photo.on.rectangle").font(.system(size: 11))
                         Text(RexCameraPicker.isAvailable ? "Library" : "Import from photo")
@@ -245,9 +255,9 @@ struct RecipeEditorView: View {
         }
         .onChange(of: ingredients) { _, _ in push() }
         .onChange(of: method) { _, _ in push() }
-        .onChange(of: photoSelection) { _, item in
-            guard let item else { return }
-            Task { await importFromPhoto(item) }
+        .onChange(of: photoSelection) { _, items in
+            guard !items.isEmpty else { return }
+            Task { await importFromPhotos(items) }
         }
         .fullScreenCover(isPresented: $showCamera) {
             // The crop box, kept for this caller: a cookbook page is what it
@@ -392,21 +402,35 @@ struct RecipeEditorView: View {
             importError = "Couldn't read that photo. Try again, or paste the recipe as text."
             return
         }
-        await transcribe(downscaledJPEG(data))
+        await transcribe([downscaledJPEG(data)])
     }
 
-    private func importFromPhoto(_ item: PhotosPickerItem) async {
-        defer { photoSelection = nil }
-        guard let data = try? await item.loadTransferable(type: Data.self) else { return }
-        await transcribe(downscaledJPEG(data))
+    /// One or two pages of the same recipe, in the order they were picked.
+    ///
+    /// A page that will not load is skipped rather than failing the import:
+    /// one page of a spread is still most of a recipe, and the alternative
+    /// is an error where the user can see a perfectly good photograph.
+    private func importFromPhotos(_ items: [PhotosPickerItem]) async {
+        defer { photoSelection = [] }
+        var pages: [Data] = []
+        for item in items.prefix(RecipeEditorView.maxRecipePages) {
+            if let data = try? await item.loadTransferable(type: Data.self) {
+                pages.append(downscaledJPEG(data))
+            }
+        }
+        guard !pages.isEmpty else {
+            importError = "Couldn't read those photos. Try again, or paste the recipe as text."
+            return
+        }
+        await transcribe(pages)
     }
 
-    private func transcribe(_ jpeg: Data) async {
+    private func transcribe(_ jpegs: [Data]) async {
         isImportingPhoto = true
         importError = nil
         defer { isImportingPhoto = false }
         do {
-            let (extractedTitle, text) = try await RexAPI.shared.extractRecipeFromPhoto(jpeg)
+            let (extractedTitle, text) = try await RexAPI.shared.extractRecipeFromPhotos(jpegs)
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 importError = "Couldn't find a recipe in that photo — try a clearer shot, or paste it as text instead."
                 return

@@ -41,6 +41,12 @@ struct UserProfileView: View {
     /// database returns nothing for anyone else, and then there's no row.
     @State private var theirFriends: [FoundPerson] = []
     @State private var showingTheirFriends = false
+    /// Dec 27 — "see who your mutual friends are ... even if you are not
+    /// friends with someone". theirFriends above is only ever filled for
+    /// someone you ARE friends with, so a stranger's page said nothing about
+    /// how you might know them. These are the friends you have in common,
+    /// which is exactly the context that makes a stranger worth adding.
+    @State private var mutuals: [RexProfileDetail] = []
     /// Sept 15 — "Really tricky to add friends. No option on Phoebe's page
     /// to add her" (Danny). Your relationship with this person: nil while
     /// loading, then "none", "requested", "requested_you", "friend", "you".
@@ -110,6 +116,11 @@ struct UserProfileView: View {
 
                 if !theirFriends.isEmpty {
                     theirFriendsRow
+                } else if !mutuals.isEmpty {
+                    // Only when the row above is absent: for an actual friend
+                    // their whole friend list is already on show and "and you
+                    // both know Gemma" underneath it is the same fact twice.
+                    mutualsRow
                 }
 
                 if !theirLists.isEmpty {
@@ -292,6 +303,54 @@ struct UserProfileView: View {
 
     /// A row of their friends' faces and a count — tap through for the full
     /// list, with an Add button beside anyone you don't know yet.
+    /// The faces, then the names. Not tappable: every name in it is already
+    /// a friend of yours, so there is nowhere useful to go — unlike
+    /// theirFriendsRow, which opens a list of people you might add.
+    private var mutualsRow: some View {
+        HStack(spacing: RexSpacing.md) {
+            HStack(spacing: -10) {
+                ForEach(mutuals.prefix(4)) { person in
+                    UserAvatarView(url: person.avatar_url,
+                                   name: person.display_name ?? person.username,
+                                   size: 30)
+                        .overlay(Circle().stroke(RexColor.card, lineWidth: 2))
+                }
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(mutuals.count == 1 ? "1 mutual friend" : "\(mutuals.count) mutual friends")
+                    .font(RexFont.text(14, weight: .semibold))
+                    .foregroundStyle(RexColor.foreground)
+                Text(mutualNames)
+                    .font(RexFont.text(12))
+                    .foregroundStyle(RexColor.mutedForeground)
+                    .lineLimit(1)
+            }
+            Spacer()
+        }
+        .padding(RexSpacing.md)
+        .background(RexColor.card)
+        .clipShape(RoundedRectangle(cornerRadius: RexRadius.card, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: RexRadius.card, style: .continuous)
+                .stroke(RexColor.border, lineWidth: 1)
+        )
+        .padding(.horizontal, RexSpacing.page)
+    }
+
+    /// Two names then a count, same shape as FriendsView.mutualLine — the row
+    /// is narrower than it looks once four avatars are in front of it.
+    private var mutualNames: String {
+        let names = mutuals.map { $0.display_name ?? $0.username }
+        switch names.count {
+        case 0: return ""
+        case 1: return names[0]
+        case 2: return "\(names[0]) and \(names[1])"
+        default:
+            let rest = names.count - 2
+            return "\(names[0]), \(names[1]) and \(rest) other\(rest == 1 ? "" : "s")"
+        }
+    }
+
     private var theirFriendsRow: some View {
         let others = theirFriends.filter { $0.connection == "none" }.count
         return Button {
@@ -703,6 +762,7 @@ struct UserProfileView: View {
             // Best-effort: before the 14 Sept migration the function doesn't
             // exist, and a stranger's list comes back empty by design.
             theirFriends = (try? await RexAPI.shared.fetchFriendsOf(userId: route.userId)) ?? []
+            mutuals = await RexAPI.shared.fetchMutualFriends(with: route.userId)
             rankedCategories = await RexAPI.shared.rankedCategories(userId: route.userId)
 
             // #148 — same per-list thumbnail fetch as ExploreView's friend-

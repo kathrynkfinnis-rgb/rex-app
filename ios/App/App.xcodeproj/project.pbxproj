@@ -73,6 +73,10 @@
 		FEED0C010000000000000000 /* SmallChainsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED0C000000000000000000 /* SmallChainsView.swift */; };
 		FEED0D010000000000000000 /* PhotoCropView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED0D000000000000000000 /* PhotoCropView.swift */; };
 		FEED0E010000000000000000 /* AttachRexSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED0E000000000000000000 /* AttachRexSheet.swift */; };
+		FEED018B0000000000000000 /* AppleMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED018A0000000000000000 /* AppleMapView.swift */; };
+		FEED0E020000000000000000 /* AttachCollectionSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED0E030000000000000000 /* AttachCollectionSheet.swift */; };
+		FEED0E040000000000000000 /* SendCollectionSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED0E050000000000000000 /* SendCollectionSheet.swift */; };
+		FEED0E060000000000000000 /* AnonymousPlaceSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED0E070000000000000000 /* AnonymousPlaceSheet.swift */; };
 		FEED0F010000000000000000 /* RexPushRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED0F000000000000000000 /* RexPushRouting.swift */; };
 		FEED09F10000000000000000 /* CuratorShelvesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED09F00000000000000000 /* CuratorShelvesView.swift */; };
 		FEED09E10000000000000000 /* BrowseWithoutAccountView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED09E00000000000000000 /* BrowseWithoutAccountView.swift */; };
@@ -122,7 +126,6 @@
 		FEED021B0000000000000000 /* TopRexxersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED021A0000000000000000 /* TopRexxersView.swift */; };
 		FEED020B0000000000000000 /* LikesCommentsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED020A0000000000000000 /* LikesCommentsView.swift */; };
 		FEED019B0000000000000000 /* RexSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED019A0000000000000000 /* RexSearch.swift */; };
-		FEED018B0000000000000000 /* AppleMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED018A0000000000000000 /* AppleMapView.swift */; };
 		FEED19210000000000000000 /* RexAdminView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED19200000000000000000 /* RexAdminView.swift */; };
 		FEED19310000000000000000 /* RexFeedbackInboxView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED19300000000000000000 /* RexFeedbackInboxView.swift */; };
 		FEED19110000000000000000 /* CollectionTopicsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEED19100000000000000000 /* CollectionTopicsView.swift */; };
@@ -203,6 +206,10 @@
 		FEED0C000000000000000000 /* SmallChainsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmallChainsView.swift; sourceTree = "<group>"; };
 		FEED0D000000000000000000 /* PhotoCropView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoCropView.swift; sourceTree = "<group>"; };
 		FEED0E000000000000000000 /* AttachRexSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachRexSheet.swift; sourceTree = "<group>"; };
+		FEED018A0000000000000000 /* AppleMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleMapView.swift; sourceTree = "<group>"; };
+		FEED0E030000000000000000 /* AttachCollectionSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachCollectionSheet.swift; sourceTree = "<group>"; };
+		FEED0E050000000000000000 /* SendCollectionSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendCollectionSheet.swift; sourceTree = "<group>"; };
+		FEED0E070000000000000000 /* AnonymousPlaceSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnonymousPlaceSheet.swift; sourceTree = "<group>"; };
 		FEED0F000000000000000000 /* RexPushRouting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RexPushRouting.swift; sourceTree = "<group>"; };
 		FEED09F00000000000000000 /* CuratorShelvesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CuratorShelvesView.swift; sourceTree = "<group>"; };
 		FEED09E00000000000000000 /* BrowseWithoutAccountView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowseWithoutAccountView.swift; sourceTree = "<group>"; };
@@ -250,7 +257,6 @@
 		FEED021A0000000000000000 /* TopRexxersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TopRexxersView.swift; sourceTree = "<group>"; };
 		FEED020A0000000000000000 /* LikesCommentsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LikesCommentsView.swift; sourceTree = "<group>"; };
 		FEED019A0000000000000000 /* RexSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RexSearch.swift; sourceTree = "<group>"; };
-		FEED018A0000000000000000 /* AppleMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleMapView.swift; sourceTree = "<group>"; };
 		FEED19200000000000000000 /* RexAdminView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RexAdminView.swift; sourceTree = "<group>"; };
 		FEED19300000000000000000 /* RexFeedbackInboxView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RexFeedbackInboxView.swift; sourceTree = "<group>"; };
 		FEED19100000000000000000 /* CollectionTopicsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionTopicsView.swift; sourceTree = "<group>"; };
@@ -371,6 +377,10 @@
 				FEED0C000000000000000000 /* SmallChainsView.swift */,
 				FEED0D000000000000000000 /* PhotoCropView.swift */,
 				FEED0E000000000000000000 /* AttachRexSheet.swift */,
+				FEED018A0000000000000000 /* AppleMapView.swift */,
+				FEED0E030000000000000000 /* AttachCollectionSheet.swift */,
+				FEED0E050000000000000000 /* SendCollectionSheet.swift */,
+				FEED0E070000000000000000 /* AnonymousPlaceSheet.swift */,
 				FEED0F000000000000000000 /* RexPushRouting.swift */,
 				FEED09F00000000000000000 /* CuratorShelvesView.swift */,
 				FEED09E00000000000000000 /* BrowseWithoutAccountView.swift */,
@@ -414,7 +424,6 @@
 				FEED021A0000000000000000 /* TopRexxersView.swift */,
 				FEED020A0000000000000000 /* LikesCommentsView.swift */,
 				FEED019A0000000000000000 /* RexSearch.swift */,
-				FEED018A0000000000000000 /* AppleMapView.swift */,
 				FEED19200000000000000000 /* RexAdminView.swift */,
 				FEED19300000000000000000 /* RexFeedbackInboxView.swift */,
 				FEED19100000000000000000 /* CollectionTopicsView.swift */,
@@ -573,6 +582,10 @@
 				FEED0C010000000000000000 /* SmallChainsView.swift in Sources */,
 				FEED0D010000000000000000 /* PhotoCropView.swift in Sources */,
 				FEED0E010000000000000000 /* AttachRexSheet.swift in Sources */,
+				FEED018B0000000000000000 /* AppleMapView.swift in Sources */,
+				FEED0E020000000000000000 /* AttachCollectionSheet.swift in Sources */,
+				FEED0E040000000000000000 /* SendCollectionSheet.swift in Sources */,
+				FEED0E060000000000000000 /* AnonymousPlaceSheet.swift in Sources */,
 				FEED0F010000000000000000 /* RexPushRouting.swift in Sources */,
 				FEED09F10000000000000000 /* CuratorShelvesView.swift in Sources */,
 				FEED09E10000000000000000 /* BrowseWithoutAccountView.swift in Sources */,
@@ -616,7 +629,6 @@
 				FEED021B0000000000000000 /* TopRexxersView.swift in Sources */,
 				FEED020B0000000000000000 /* LikesCommentsView.swift in Sources */,
 				FEED019B0000000000000000 /* RexSearch.swift in Sources */,
-				FEED018B0000000000000000 /* AppleMapView.swift in Sources */,
 				FEED19210000000000000000 /* RexAdminView.swift in Sources */,
 				FEED19310000000000000000 /* RexFeedbackInboxView.swift in Sources */,
 				FEED19110000000000000000 /* CollectionTopicsView.swift in Sources */,

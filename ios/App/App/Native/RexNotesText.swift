@@ -157,10 +157,29 @@ enum RexNotesParser {
 struct RexNotesText: View {
     let text: String
     var font: Font = RexFont.text(15)
+    /// Dec 27 — given a handler, an @name in a note becomes tappable and
+    /// hands back the username. Without one the name is still marked, by
+    /// linkified, but behaves as text: see rexMarkMentions for why a link
+    /// with nobody listening is worse than none.
+    var onMention: ((String) -> Void)? = nil
 
     private var blocks: [RexNoteBlock] { RexNotesParser.parse(text) }
 
     var body: some View {
+        content.environment(\.openURL, OpenURLAction { url in
+            // Ours, or a real link in the same note. An http link has to go
+            // on opening the way it always has, through the affiliate layer
+            // — an inner handler wins, so that branch lives here rather
+            // than wrapped around this view.
+            guard url.scheme == "rex-mention", let name = url.host() else {
+                return .systemAction(RexOutboundLink.resolved(url))
+            }
+            onMention?(name)
+            return .handled
+        })
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(blocks) { block in
                 switch block {
@@ -178,7 +197,7 @@ struct RexNotesText: View {
                             .fill(RexColor.mutedForeground.opacity(0.55))
                             .frame(width: depth == 0 ? 5 : 4, height: depth == 0 ? 5 : 4)
                             .offset(y: -2)
-                        Text(linkified(body))
+                        Text(mentioned(body))
                             .font(font)
                             .foregroundStyle(RexColor.foreground.opacity(0.9))
                             .tint(RexColor.primary)
@@ -188,7 +207,7 @@ struct RexNotesText: View {
                     .padding(.bottom, 5)
 
                 case .paragraph(let body):
-                    Text(linkified(body))
+                    Text(mentioned(body))
                         .font(font)
                         .foregroundStyle(RexColor.foreground.opacity(0.9))
                         .tint(RexColor.primary)
@@ -204,6 +223,30 @@ struct RexNotesText: View {
         // The whole view is somebody's own notes, so every link in it is one
         // they pasted. See rexOutboundLinks().
         .rexOutboundLinks()
+    }
+
+    /// linkified, plus a tappable mention where a handler was given.
+    private func mentioned(_ body: String) -> AttributedString {
+        var attributed = linkified(body)
+        guard onMention != nil else { return attributed }
+        var searchStart = body.startIndex
+        while let at = body[searchStart...].firstIndex(of: "@") {
+            var end = body.index(after: at)
+            while end < body.endIndex,
+                  body[end].isLetter || body[end].isNumber || body[end] == "_" {
+                end = body.index(after: end)
+            }
+            let name = body[body.index(after: at)..<end]
+            if name.count >= 2, name.count <= 30,
+               let range = Range(at..<end, in: attributed),
+               attributed[range].link == nil,
+               let url = URL(string: "rex-mention://\(name)") {
+                attributed[range].link = url
+            }
+            guard end < body.endIndex else { break }
+            searchStart = end
+        }
+        return attributed
     }
 
     private func linkified(_ body: String) -> AttributedString {

@@ -9,6 +9,11 @@ struct RecommendationCardView: View {
     /// Oct 7 — everyone who wants to try this, oldest first. Only drawn on a
     /// want card, where "how many other people fancy this" is the whole point.
     var wanters: [RexProfileDetail] = []
+    /// Dec 27 - which of YOUR friends also Rex'd this, for the name plate.
+    /// Per-viewer by nature: a friend of yours who is a stranger to the
+    /// author still belongs here, because you are the one looking. So it
+    /// arrives from the feed rather than riding on the card's own data.
+    var rexerFaces: [RexProfileDetail] = []
     /// Opening the author's profile. The card is one tap target now (so it can
     /// swipe), so the author row can't be its own NavigationLink — the parent
     /// swallowed it. The feed hands the push back in through here.
@@ -1171,12 +1176,36 @@ struct RecommendationCardView: View {
             // under the footer and now sits where the map pill does.
             pill(icon: "star", text: rateItPrompt, action: onMarkBeen)
         } else if otherRexers > 0 {
-            pill(icon: otherRexers >= 3 ? "flame.fill" : "person.2.fill",
-                 text: alsoRexdLabel,
-                 tint: otherRexers >= 3 ? RexColor.accent : nil) {
-                showingRexers = true
+            HStack(spacing: 6) {
+                pill(icon: otherRexers >= 3 ? "flame.fill" : "person.2.fill",
+                     text: alsoRexdLabel,
+                     tint: otherRexers >= 3 ? RexColor.accent : nil) {
+                    showingRexers = true
+                }
+                // Dec 27 - the faces behind the number. Only people whose
+                // names you could already see by tapping the pill, so this
+                // reveals nothing new; it just saves the tap.
+                //
+                // The count and the faces can disagree, on purpose: the
+                // count includes anyone who Rex'd anonymously, and they
+                // have no face. "Also Rex'd by 3 friends" beside two faces
+                // is correct, not a bug - the third chose not to be named.
+                if !rexerFaces.isEmpty {
+                    facePile(rexerFaces)
+                        .onTapGesture { showingRexers = true }
+                        .accessibilityLabel(facePileLabel)
+                }
             }
         }
+    }
+
+    /// Spoken aloud, where a row of overlapping circles says nothing.
+    private var facePileLabel: String {
+        let names = rexerFaces.prefix(4).map { $0.display_name ?? $0.username }
+        guard !names.isEmpty else { return "" }
+        return names.count == 1
+            ? "Also Rex'd by \(names[0])"
+            : "Also Rex'd by " + names.dropLast().joined(separator: ", ") + " and " + names.last!
     }
 
     /// Three or more people is worth calling hot.

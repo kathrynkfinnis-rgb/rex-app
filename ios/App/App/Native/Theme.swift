@@ -1185,7 +1185,57 @@ func linkified(_ text: String) -> AttributedString {
         attributed[attrRange].foregroundColor = RexColor.primary
         attributed[attrRange].underlineStyle = .single
     }
+    rexMarkMentions(in: &attributed, source: display)
     return attributed
+}
+
+/// Dec 27 — "should be able to tag a friend in the author section"
+/// (Phoebe, build 114).
+///
+/// The tagging half already existed: AddRexView's note box has had a mention
+/// picker for months, so typing "@gem" offers your friends and completes the
+/// name. What was missing was the other half — notes were drawn with plain
+/// Text, so the name you had just picked from a list rendered as ordinary
+/// words. Kathryn's own card reads "Rex'd by Leo Bentley", typed by hand,
+/// which is the feature being asked for and done manually.
+///
+/// Marked here, inside linkified, rather than by swapping each note over to
+/// MentionedText: the feed card draws its quote twice, once invisibly, to
+/// measure how tall it wants to be, and that trick needs a Text it can clamp
+/// with lineLimit. Doing it here also means every caller of linkified gets
+/// it at once — the card's quote, a list's note, and each bullet and
+/// paragraph of a long one.
+///
+/// Appearance only. A link would make these tappable, and a tap with no
+/// handler is given to the system, which tries to open rex-mention:// and
+/// does nothing visible. MentionedText adds the link where a handler exists;
+/// RexNotesText takes one now too.
+///
+/// The rule matches the database trigger's and MentionedText's — two to
+/// thirty letters, digits or underscores — so what is marked here is
+/// exactly what notified somebody.
+func rexMarkMentions(in attributed: inout AttributedString, source: String) {
+    var searchStart = source.startIndex
+    while let at = source[searchStart...].firstIndex(of: "@") {
+        var end = source.index(after: at)
+        while end < source.endIndex,
+              source[end].isLetter || source[end].isNumber || source[end] == "_" {
+            end = source.index(after: end)
+        }
+        let name = source[source.index(after: at)..<end]
+        if name.count >= 2, name.count <= 30, let range = Range(at..<end, in: attributed) {
+            // Left alone if it is inside a link already: an email address
+            // has an @ in it, and the address should keep looking like one.
+            if attributed[range].link == nil {
+                attributed[range].foregroundColor = RexColor.primary
+                // Bolder than the words around it, whatever size they are.
+                // A font here would override the caller's.
+                attributed[range].inlinePresentationIntent = .stronglyEmphasized
+            }
+        }
+        guard end < source.endIndex else { break }
+        searchStart = end
+    }
 }
 
 /// Nov 7 — "have we fixed the product linking so it becomes one neat arrow

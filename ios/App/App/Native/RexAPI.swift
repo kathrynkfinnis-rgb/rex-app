@@ -3372,6 +3372,71 @@ final class RexAPI {
     /// else's id). The _for_me version reads auth.uid() internally instead,
     /// so it's safe to call directly. Needs migration
     /// 20260815151101_suggested_friends_for_me.sql run first.
+    /// Dec 27 - anonymised pins from friends of friends.
+    ///
+    /// Comes from an RPC rather than a widened policy on recommendations.
+    /// fetchMapPlaces embeds profiles on every row, so loosening that
+    /// policy would have handed the wider circle names and avatars through
+    /// a query nobody edited. The function never selects user_id, so there
+    /// is no name here to leak.
+    ///
+    /// Needs migration 20261227150000 run first.
+    func fetchFriendOfFriendMapPlaces() async throws -> [AnonymousMapPlace] {
+        let token = try await validToken()
+        var request = URLRequest(url: baseURL.appendingPathComponent("/rest/v1/rpc/map_places_from_friends_of_friends"))
+        request.httpMethod = "POST"
+        request.setValue(anonKey, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [:])
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, http.statusCode < 400 else {
+            throw RexAPIError.server(friendlyError(data, fallback: "Couldn't load nearby places."))
+        }
+        return try JSONDecoder().decode([AnonymousMapPlace].self, from: data)
+    }
+
+    /// Reads the friend-of-friend switch. Defaults to true on any failure,
+    /// which matches the column default - a toggle that shows "off" because
+    /// the network blinked, and then gets saved in that state, would turn
+    /// the setting off without the person meaning to.
+    func fetchShareToFriendsOfFriends() async -> Bool {
+        guard let token = try? await validToken(), let userId = currentUserId else { return true }
+        var components = URLComponents(url: baseURL.appendingPathComponent("/rest/v1/profiles"), resolvingAgainstBaseURL: false)!
+        components.queryItems = [
+            URLQueryItem(name: "select", value: "share_to_friends_of_friends"),
+            URLQueryItem(name: "id", value: "eq.\(userId)"),
+        ]
+        var request = URLRequest(url: components.url!)
+        request.setValue(anonKey, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse, http.statusCode < 400 else { return true }
+        struct Row: Codable { let share_to_friends_of_friends: Bool? }
+        let rows = (try? JSONDecoder().decode([Row].self, from: data)) ?? []
+        return rows.first?.share_to_friends_of_friends ?? true
+    }
+
+    /// Whether your own places appear as anonymised pins to friends of
+    /// friends. On by default; this is the only control over it, so it is
+    /// a plain profile column rather than a notification preference.
+    func setShareToFriendsOfFriends(_ on: Bool) async throws {
+        let token = try await validToken()
+        guard let userId = currentUserId else { throw RexAPIError.notSignedIn }
+        var components = URLComponents(url: baseURL.appendingPathComponent("/rest/v1/profiles"), resolvingAgainstBaseURL: false)!
+        components.queryItems = [URLQueryItem(name: "id", value: "eq.\(userId)")]
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = "PATCH"
+        request.setValue(anonKey, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["share_to_friends_of_friends": on])
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, http.statusCode < 400 else {
+            throw RexAPIError.server(friendlyError(data, fallback: "Couldn't save that setting."))
+        }
+    }
+
     func fetchSuggestedFriends(limit: Int = 20) async throws -> [SuggestedFriend] {
         let token = try await validToken()
         var request = URLRequest(url: baseURL.appendingPathComponent("/rest/v1/rpc/suggested_friends_for_me"))
@@ -3386,6 +3451,29 @@ final class RexAPI {
             throw RexAPIError.server(friendlyError(data, fallback: "Couldn't load suggested friends."))
         }
         return try JSONDecoder().decode([SuggestedFriend].self, from: data)
+    }
+
+    /// Dec 27 — the friends you and this person have in common, for anybody at
+    /// all rather than only the people on the suggested list. That is the "even
+    /// if you are not friends with someone" half of the request: a search
+    /// result, a profile opened from a Rex, whoever left a comment.
+    ///
+    /// Returns [] rather than throwing when the function isn't there yet
+    /// (migration 20261227130000): a missing row of context should leave the
+    /// profile standing, not error the screen out. Same reasoning as
+    /// fetchCommentLikes.
+    func fetchMutualFriends(with userId: String) async -> [RexProfileDetail] {
+        guard let token = try? await validToken() else { return [] }
+        var request = URLRequest(url: baseURL.appendingPathComponent("/rest/v1/rpc/mutual_friends_with"))
+        request.httpMethod = "POST"
+        request.setValue(anonKey, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: ["_other": userId])
+
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse, http.statusCode < 400 else { return [] }
+        return (try? JSONDecoder().decode([RexProfileDetail].self, from: data)) ?? []
     }
 
     /// Sept 15 — "Maybe you could amp up people's dopamine when they submit.
@@ -5391,7 +5479,8 @@ final class RexAPI {
         // the response." The column has been on the table since the start and
         // was never read or written; this is both halves.
         let select = "id,request_id,user_id,body,created_at,suggested_item_id," +
-            "items(id,type,title,subtitle,image_url,genre,address)\(await blastReplyField())"
+            "items(id,type,title,subtitle,image_url,genre,address)" +
+            "\(await blastReplyField())\(await blastCollectionField())"
         var components = URLComponents(url: baseURL.appendingPathComponent("/rest/v1/request_comments"), resolvingAgainstBaseURL: false)!
         components.queryItems = [
             URLQueryItem(name: "select", value: select),
@@ -5429,6 +5518,10 @@ final class RexAPI {
             let parent_id: String?
             let suggested_item_id: String?
             let items: RexItem?
+            /// Both absent until migration 20261227100000 — the select only
+            /// asks for them once blastCollectionField has probed for them.
+            let suggested_list_id: String?
+            let hitlist_lists: RexList?
         }
         let rows = try JSONDecoder().decode([Row].self, from: data)
         guard !rows.isEmpty else { return [] }
@@ -5453,10 +5546,38 @@ final class RexAPI {
                 parent_id: row.parent_id,
                 suggested_item_id: row.suggested_item_id,
                 items: row.items,
+                suggested_list_id: row.suggested_list_id,
+                collection: row.hitlist_lists,
                 likeCount: like?.count ?? 0,
                 likedByMe: like?.likedByMe ?? false
             )
         }
+    }
+
+    /// suggested_list_id doesn't exist until migration 20261227100000 has been
+    /// run. Same probe as blastReplyField below, and for the same reason: the
+    /// whole query 404s on a missing column, so without this a blast's replies
+    /// would stop loading entirely for everyone on the new build until the
+    /// migration lands. Comment likes shipped ahead of their migration on 122
+    /// and the only symptom was a heart that did nothing; here it would be the
+    /// whole conversation, so it is worth the extra round trip once.
+    private func blastCollectionField() async -> String {
+        let embed = ",suggested_list_id,hitlist_lists(id,name,emoji,visibility,item_type)"
+        if let known = probed("blast_comments:suggested_list_id") { return known ? embed : "" }
+        guard let token = try? await validToken() else { return "" }
+        var components = URLComponents(url: baseURL.appendingPathComponent("/rest/v1/request_comments"), resolvingAgainstBaseURL: false)!
+        components.queryItems = [
+            URLQueryItem(name: "select", value: "suggested_list_id"),
+            URLQueryItem(name: "limit", value: "1"),
+        ]
+        var request = URLRequest(url: components.url!)
+        request.setValue(anonKey, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let ok = (try? await URLSession.shared.data(for: request))
+            .flatMap { ($0.1 as? HTTPURLResponse)?.statusCode }
+            .map { $0 < 400 } ?? false
+        record("blast_comments:suggested_list_id", ok)
+        return ok ? embed : ""
     }
 
     /// parent_id doesn't exist until migration 20260907160000 has been run,
@@ -5610,7 +5731,8 @@ final class RexAPI {
         requestId: String,
         body text: String,
         parentId: String? = nil,
-        suggestedItemId: String? = nil
+        suggestedItemId: String? = nil,
+        suggestedListId: String? = nil
     ) async throws {
         let token = try await validToken()
         guard let userId = currentUserId else { throw RexAPIError.notSignedIn }
@@ -5622,12 +5744,24 @@ final class RexAPI {
         var body: [String: Any] = ["request_id": requestId, "user_id": userId, "body": text]
         if let parentId { body["parent_id"] = parentId }
         if let suggestedItemId { body["suggested_item_id"] = suggestedItemId }
+        // Dec 27 — only sent when there is one, so a build running against a
+        // database without migration 20261227100000 posts exactly the body it
+        // always did rather than failing on an unknown column. The compose UI
+        // hides the attach control in that case anyway; this is the belt.
+        if let suggestedListId { body["suggested_list_id"] = suggestedListId }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode < 400 else {
             throw RexAPIError.server(friendlyError(data, fallback: "Couldn't post your reply."))
         }
+    }
+
+    /// Whether this database can hold a collection on a blast reply — the
+    /// compose UI asks before offering the control, so on an un-migrated
+    /// database the button is simply absent rather than present and broken.
+    func blastRepliesTakeCollections() async -> Bool {
+        !(await blastCollectionField()).isEmpty
     }
 
     /// Anonymous feedback goes in with user_id null so it can't be traced back.
@@ -6009,6 +6143,116 @@ final class RexAPI {
         request.httpMethod = "DELETE"
         request.setValue(anonKey, forHTTPHeaderField: "apikey")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        _ = try await URLSession.shared.data(for: request)
+    }
+
+    // MARK: - Sending a collection to one person
+
+    /// Dec 27 - "suggest another way to share collections with friends".
+    ///
+    /// Sends a pointer, not a copy: they see the collection as it is now and
+    /// as you go on editing it. Chosen over a copy because a collection like
+    /// "HOT Central London Restaurants" is a living thing, and a copy is a
+    /// snapshot that goes stale the day after it is sent.
+    ///
+    /// Upserts on (list_id, recipient_id) so sending twice updates the note
+    /// rather than stacking rows - and so the unique constraint is handled
+    /// here rather than coming back as a 409 the caller has to read.
+    ///
+    /// Every rule that matters is enforced by the insert policy, not here:
+    /// the list must be yours and the recipient must be a friend. This is
+    /// the convenient path, not the gate.
+    @discardableResult
+    func sendList(_ listId: String, to recipientId: String, note: String? = nil) async throws -> Bool {
+        let token = try await validToken()
+        guard let userId = currentUserId else { throw RexAPIError.notSignedIn }
+        var request = URLRequest(url: baseURL.appendingPathComponent("/rest/v1/list_shares"))
+        request.httpMethod = "POST"
+        request.setValue(anonKey, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("resolution=merge-duplicates", forHTTPHeaderField: "Prefer")
+        let trimmed = note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        var body: [String: Any] = [
+            "list_id": listId,
+            "sender_id": userId,
+            "recipient_id": recipientId,
+        ]
+        body["note"] = (trimmed?.isEmpty == false) ? trimmed! : NSNull()
+        request.httpBody = try JSONSerialization.data(withJSONObject: [body])
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, http.statusCode < 400 else {
+            throw RexAPIError.server(friendlyError(data, fallback: "Couldn't send that collection."))
+        }
+        return true
+    }
+
+    /// Who you can send to: your friends. fetchFriendsOf with your own id is
+    /// the same list the profile shows, so the two never disagree.
+    func friendsToSendTo() async throws -> [FoundPerson] {
+        guard let userId = currentUserId else { throw RexAPIError.notSignedIn }
+        return try await fetchFriendsOf(userId: userId)
+    }
+
+    /// Collections somebody sent you. Newest first, with who sent it.
+    func fetchListsSentToMe() async throws -> [RexSentList] {
+        let token = try await validToken()
+        guard let userId = currentUserId else { throw RexAPIError.notSignedIn }
+        var components = URLComponents(url: baseURL.appendingPathComponent("/rest/v1/list_shares"), resolvingAgainstBaseURL: false)!
+        components.queryItems = [
+            URLQueryItem(name: "select", value: "id,note,created_at,seen_at,sender_id,hitlist_lists(id,name,emoji,item_type,visibility,created_at,user_id),profiles!list_shares_sender_id_fkey(username,display_name,avatar_url)"),
+            URLQueryItem(name: "recipient_id", value: "eq.\(userId)"),
+            URLQueryItem(name: "order", value: "created_at.desc"),
+        ]
+        var request = URLRequest(url: components.url!)
+        request.setValue(anonKey, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, http.statusCode < 400 else {
+            throw RexAPIError.server(friendlyError(data, fallback: "Couldn't load what's been sent to you."))
+        }
+        struct Row: Codable {
+            let id: String
+            let note: String?
+            let created_at: String?
+            let seen_at: String?
+            let sender_id: String
+            let hitlist_lists: RexList?
+            struct Sender: Codable { let username: String?; let display_name: String?; let avatar_url: String? }
+            let profiles: Sender?
+        }
+        let rows = try JSONDecoder().decode([Row].self, from: data)
+        return rows.compactMap { row in
+            // A share whose list has gone is a row the cascade will clear;
+            // showing a blank card in the meantime helps nobody.
+            guard let list = row.hitlist_lists else { return nil }
+            return RexSentList(
+                id: row.id,
+                list: list,
+                note: row.note,
+                createdAt: row.created_at,
+                seenAt: row.seen_at,
+                senderId: row.sender_id,
+                senderName: row.profiles?.display_name?.isEmpty == false
+                    ? row.profiles!.display_name!
+                    : (row.profiles?.username ?? "A friend"),
+                senderAvatarURL: row.profiles?.avatar_url
+            )
+        }
+    }
+
+    /// Marks a received collection as opened, so the unread dot clears.
+    /// Only ever your own row - the update policy sees to that.
+    func markListShareSeen(_ shareId: String) async throws {
+        let token = try await validToken()
+        var components = URLComponents(url: baseURL.appendingPathComponent("/rest/v1/list_shares"), resolvingAgainstBaseURL: false)!
+        components.queryItems = [URLQueryItem(name: "id", value: "eq.\(shareId)")]
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = "PATCH"
+        request.setValue(anonKey, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["seen_at": ISO8601DateFormatter().string(from: Date())])
         _ = try await URLSession.shared.data(for: request)
     }
 
@@ -6958,6 +7202,81 @@ final class RexAPI {
             offset += pageSize
         }
         return counts
+    }
+
+    /// Dec 27 - the faces for the name plate: which of YOUR friends also
+    /// Rex'd each of these items.
+    ///
+    /// "Your friends" needs no filtering here, and that is the nice part:
+    /// the SELECT policy on recommendations is already own-or-friends, so
+    /// what comes back is exactly the right audience. A stranger's Rex is
+    /// not withheld by this function; it never arrives.
+    ///
+    /// Read through recommendationsReadPath so anonymous Rexes are masked
+    /// by the same view every other read uses. Anonymity is then honoured
+    /// twice over - the view withholds the profile, and the loop below
+    /// drops anyone flagged anonymous even if a profile came through.
+    /// Someone who posted anonymously still counts in the number; they
+    /// just have no face.
+    func fetchRexerFaces(itemIds: [String]) async throws -> [String: [RexProfileDetail]] {
+        let realItemIds = itemIds.filter { !$0.hasPrefix("blast-") }
+        guard !realItemIds.isEmpty else { return [:] }
+        let token = try await validToken()
+        let me = currentUserId
+        let (resourcePath, profilesSelect) = await recommendationsReadPath()
+        let select = "item_id,user_id\(await anonymousField()),\(profilesSelect)"
+        var components = URLComponents(url: baseURL.appendingPathComponent(resourcePath), resolvingAgainstBaseURL: false)!
+        components.queryItems = [
+            URLQueryItem(name: "select", value: select),
+            URLQueryItem(name: "item_id", value: "in.(\(realItemIds.joined(separator: ",")))"),
+            // The same pair as fetchRexCounts: a collection entry is not a
+            // person who Rex'd it, and counting one invents a friend.
+            URLQueryItem(name: "trip_id", value: "is.null"),
+            URLQueryItem(name: "list_id", value: "is.null"),
+            URLQueryItem(name: "order", value: "created_at.desc"),
+        ]
+        struct Row: Codable {
+            let item_id: String
+            let user_id: String
+            let is_anonymous: Bool?
+            let profiles: RexProfile?
+        }
+        var faces: [String: [RexProfileDetail]] = [:]
+        var seen: Set<String> = []
+        let pageSize = 1_000
+        var offset = 0
+        while offset < 10_000 {
+            var paged = components
+            paged.queryItems = (components.queryItems ?? []) + [
+                URLQueryItem(name: "limit", value: "\(pageSize)"),
+                URLQueryItem(name: "offset", value: "\(offset)"),
+            ]
+            var request = URLRequest(url: paged.url!)
+            request.setValue(anonKey, forHTTPHeaderField: "apikey")
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            guard let (data, response) = try? await URLSession.shared.data(for: request),
+                  let http = response as? HTTPURLResponse, http.statusCode < 400
+            else { break }
+            let rows = (try? JSONDecoder().decode([Row].self, from: data)) ?? []
+            for row in rows {
+                if row.is_anonymous == true { continue }
+                if row.user_id == me { continue }
+                guard let profile = row.profiles else { continue }
+                // One face per person per item, however many rows exist.
+                guard seen.insert("\(row.item_id)|\(row.user_id)").inserted else { continue }
+                // RexProfileDetail rather than a type of its own, so the
+                // card's existing facePile draws these unchanged.
+                faces[row.item_id, default: []].append(RexProfileDetail(
+                    id: row.user_id,
+                    username: profile.username,
+                    display_name: profile.display_name,
+                    avatar_url: profile.avatar_url
+                ))
+            }
+            if rows.count < pageSize { break }
+            offset += pageSize
+        }
+        return faces
     }
 
     /// Everyone who's Rex'd this item, newest first — the tap target behind
@@ -8011,7 +8330,17 @@ final class RexAPI {
     /// through RexRecipe.parse(), same as "paste whole recipe" — this only
     /// does the OCR/transcription step, not structured extraction, so
     /// photo-import and paste-import end up behaving identically.
-    func extractRecipeFromPhoto(_ jpegData: Data) async throws -> (title: String?, text: String) {
+    ///
+    /// Dec 27 — takes pages, plural. "Lots of recipes are on two pages so
+    /// might be ideal to be able to upload two photos" (Kathryn): a cookbook
+    /// spread puts the ingredients on the left and the method on the right,
+    /// and photographed separately those became two half-recipes.
+    ///
+    /// Both pages go to the model in one request rather than being
+    /// transcribed apart and stitched here. Only the model can tell that a
+    /// line continues across the gutter, or that the title printed at the
+    /// top of both pages belongs in the result once.
+    func extractRecipeFromPhotos(_ jpegs: [Data]) async throws -> (title: String?, text: String) {
         let token = try await validToken()
         var request = URLRequest(url: baseURL.appendingPathComponent("/functions/v1/extract-recipe-photo"))
         request.httpMethod = "POST"
@@ -8019,8 +8348,9 @@ final class RexAPI {
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: [
-            "imageBase64": jpegData.base64EncodedString(),
-            "mediaType": "image/jpeg",
+            "images": jpegs.map {
+                ["base64": $0.base64EncodedString(), "mediaType": "image/jpeg"]
+            },
         ])
 
         let (data, response) = try await URLSession.shared.data(for: request)

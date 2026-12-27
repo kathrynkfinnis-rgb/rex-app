@@ -23,6 +23,12 @@ import MapKit
 ///
 /// The public surface is deliberately identical to AppleMapView's, so the
 /// screens that draw a map needed one word changed.
+///
+/// Dec 27 — AppleMapView reads as dead code (nothing has constructed it since
+/// the map went back to Google on build 119) and is not: it declares
+/// MapFocusRequest and RexPlaceAnnotation, which this file uses throughout.
+/// Deleting the file breaks the build. Lifting those two types out into their
+/// own file is what retiring it would actually take.
 struct GoogleMapView: UIViewRepresentable {
     let places: [MapPlace]
     /// Centre point and radius (metres) to show on first load.
@@ -35,6 +41,12 @@ struct GoogleMapView: UIViewRepresentable {
     /// too much." Called instead of zooming when a group's members sit on top
     /// of each other, where zooming can never help.
     var onSelectMany: ([MapPlace]) -> Void = { _ in }
+    /// Dec 27 - places Rex'd by friends of friends, with nobody attached.
+    /// A separate array from `places` because they are a separate type:
+    /// AnonymousMapPlace has no field for a person, so no name can reach
+    /// the map through this route however the view changes later.
+    var friendOfFriendPlaces: [AnonymousMapPlace] = []
+    var onSelectAnonymous: (AnonymousMapPlace) -> Void = { _ in }
     /// #167 — "add a Rex by finding a place on the map first".
     var onLongPress: ((CLLocationCoordinate2D) -> Void)? = nil
     /// Phoebe, 16 Sept: "I have filtered by restaurant, but still other types
@@ -121,7 +133,11 @@ struct GoogleMapView: UIViewRepresentable {
         context.coordinator.parent = self
 
         let ids = places.map(\.id).joined(separator: ",") + "|"
-            + unvisitedBranches.map(\.id).joined(separator: ",") + "|" + (highlightGenre ?? "")
+            + unvisitedBranches.map(\.id).joined(separator: ",") + "|"
+            // Part of the key, or a map already drawn before these arrive
+            // never redraws and the pins silently never appear.
+            + friendOfFriendPlaces.map(\.id).joined(separator: ",") + "|"
+            + (highlightGenre ?? "")
         if context.coordinator.renderedIds != ids {
             context.coordinator.markersById.removeAll()
             // Dec 7 — "this says the number two, but when I scroll in,
@@ -171,6 +187,29 @@ struct GoogleMapView: UIViewRepresentable {
                     isUnvisitedBranch: true
                 ))
                 context.coordinator.markersById[branch.id] = branch
+            }
+
+            // Dec 27 - friend-of-friend places, drawn like the unvisited
+            // branches above and for the same reason: they should not group
+            // with pins somebody you know actually stood in. A bubble
+            // reading "3" over two real Rexes and one anonymous pin would
+            // claim three friends had been.
+            context.coordinator.anonById.removeAll()
+            for place in friendOfFriendPlaces {
+                guard let lat = place.lat, let lng = place.lng,
+                      seen.insert(place.id).inserted else { continue }
+                ghosts.append(RexPlaceAnnotation(
+                    id: place.id,
+                    title: place.title,
+                    // No name, by design. The count is the only social
+                    // signal, and it is deliberately not a who.
+                    subtitle: place.rexerCountSummary,
+                    coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lng),
+                    tint: UIColor(RexColor.mutedForeground),
+                    symbol: rexSubcategorySymbol(genre: place.genre, type: place.type),
+                    isUnvisitedBranch: true
+                ))
+                context.coordinator.anonById[place.id] = place
             }
 
             context.coordinator.setSource(
@@ -311,6 +350,7 @@ struct GoogleMapView: UIViewRepresentable {
     final class Coordinator: NSObject, GMSMapViewDelegate {
         var parent: GoogleMapView
         var markersById: [String: MapPlace] = [:]
+        var anonById: [String: AnonymousMapPlace] = [:]
         var renderedIds = ""
         var didCenter = false
         var lastFocusRequest: MapFocusRequest?
@@ -580,9 +620,14 @@ struct GoogleMapView: UIViewRepresentable {
 
         func mapView(_ mapView: GMSMapView, didTap marker: GMSMarker) -> Bool {
             guard let group = groups[ObjectIdentifier(marker)] else {
-                // A ghost: a branch nobody has been to, which still opens.
-                if let id = marker.userData as? String, let place = markersById[id] {
-                    parent.onSelect(place)
+                // A ghost: a branch nobody has been to, or a
+                // friend-of-friend place. Both still open.
+                if let id = marker.userData as? String {
+                    if let place = markersById[id] {
+                        parent.onSelect(place)
+                    } else if let anon = anonById[id] {
+                        parent.onSelectAnonymous(anon)
+                    }
                 }
                 return true
             }

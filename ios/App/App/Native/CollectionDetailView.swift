@@ -50,6 +50,7 @@ struct CollectionDetailView: View {
     private enum ActiveSheet: Identifiable {
         case edit(FeedRecommendation)
         case documentImport
+        case sendToFriend
         case addRex
         /// Nov 16 — Share joins this rather than bringing a second `.sheet`,
         /// for exactly the reason the note above records.
@@ -58,6 +59,7 @@ struct CollectionDetailView: View {
             switch self {
             case .edit(let rec): return "edit-\(rec.id)"
             case .documentImport: return "documentImport"
+            case .sendToFriend: return "sendToFriend"
             case .addRex: return "addRex"
             case .share(let payload): return "share-\(payload.id)"
             }
@@ -67,6 +69,9 @@ struct CollectionDetailView: View {
     @State private var draftName = ""
     @State private var draftEmoji = ""
     @State private var confirmingDelete = false
+    /// Dec 27 — what to say after a collection goes out. Nil when there is
+    /// nothing to say, which is most of the time.
+    @State private var sentConfirmation: String?
     @State private var pushedItemId: String?
 
     /// Sept 8 — collections gained headings and a real order, so they need
@@ -325,6 +330,10 @@ struct CollectionDetailView: View {
                     onSaved: { Task { await load() } },
                     onDeleted: { Task { await load() } }
                 )
+            case .sendToFriend:
+                SendCollectionSheet(listId: route.listId, listName: name) { count in
+                    sentConfirmation = count == 1 ? "Sent" : "Sent to \(count) friends"
+                }
             case .documentImport:
                 // Sept 8 — "make sure we can upload a doc straight to a
                 // collection, [with] the same import style that we have
@@ -379,6 +388,16 @@ struct CollectionDetailView: View {
 
                         Button { activeSheet = .addRex } label: {
                             Label("Add a Rex", systemImage: "plus")
+                        }
+
+                        // Dec 27 — sending it to one named person, which
+                        // the visibility enum and the iOS share sheet
+                        // between them could not do: one is a standing
+                        // rule about who may look, the other leaves Rex
+                        // with a link. Only on your own collections —
+                        // sending somebody else's is not yours to do.
+                        Button { activeSheet = .sendToFriend } label: {
+                            Label("Send to a friend", systemImage: "paperplane")
                         }
 
                         Button { activeSheet = .documentImport } label: {
@@ -477,6 +496,17 @@ struct CollectionDetailView: View {
             Button("Save") { Task { await renameSection() } }
         } message: {
             Text("Applies to everything under this heading. Leave it empty to remove it.")
+        }
+        // Dec 27 — an alert rather than a toast because this screen has no
+        // toast and three alerts; one more of what is already here beats a
+        // new mechanism for one message.
+        .alert(sentConfirmation ?? "Sent", isPresented: Binding(
+            get: { sentConfirmation != nil },
+            set: { if !$0 { sentConfirmation = nil } }
+        )) {
+            Button("OK", role: .cancel) { sentConfirmation = nil }
+        } message: {
+            Text("They'll see it as you edit it \u{2014} it's your collection, not a copy.")
         }
         .alert("Rename collection", isPresented: $renaming) {
             TextField("Name", text: $draftName)

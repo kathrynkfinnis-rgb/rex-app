@@ -46,7 +46,14 @@ struct LinkImportView: View {
                                 .stroke(RexColor.border, lineWidth: 1)
                         )
 
-                    Text("Instagram and TikTok. Rex reads the post's caption — if the recipe was only spoken out loud in the video, it won't be in there.")
+                    // Dec 27 — the hint named only the two platforms, which is
+                    // no longer what this takes. An event's own page is the
+                    // case it was widened for: searching for a play finds the
+                    // theatre, while the page for the play says what it is.
+                    // Honest about the two failure modes, because both are
+                    // common and neither is Rex being broken: a caption that
+                    // never had the recipe in it, and a site that won't answer.
+                    Text("Instagram, TikTok, or a page for an event, recipe or place. Rex reads what the page says about itself — a recipe only spoken aloud in a video isn't in there, and some ticketing sites won't let Rex read them at all.")
                         .font(RexFont.text(12))
                         .foregroundStyle(RexColor.mutedForeground)
 

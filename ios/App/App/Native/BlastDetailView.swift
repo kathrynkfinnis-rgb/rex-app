@@ -37,6 +37,15 @@ struct BlastDetailView: View {
     @State private var mentionLookupFailed = false
     /// Oct 3 — one of your own Rex, attached to the reply.
     @State private var attachedRex: RexItem?
+    /// Dec 27 — the collection half of the same attachment. Kept separate
+    /// from attachedRex rather than made one enum: the reply row can carry
+    /// both columns, and a future "here's the place and the list it's on"
+    /// needs no migration if the state already allows it.
+    @State private var attachedCollection: RexList?
+    @State private var choosingCollection = false
+    /// False until the probe answers, so the menu doesn't flash in and out on
+    /// an un-migrated database.
+    @State private var canAttachCollection = false
     @State private var choosingRex = false
     @State private var isSending = false
 
@@ -49,6 +58,7 @@ struct BlastDetailView: View {
     /// chevron on it that did nothing when tapped. Its own typed destination
     /// cannot be claimed or forgotten by whatever pushed this screen.
     @State private var openAttached: AttachedItemRoute?
+    @State private var openCollection: CollectionRoute?
 
     /// Nov 7 — "you also can't delete or edit comments."
     @State private var editingId: String?
@@ -100,6 +110,9 @@ struct BlastDetailView: View {
             composer
                 .navigationDestination(item: $openAttached) { route in
                     ItemDetailView(itemId: route.itemId)
+                }
+                .navigationDestination(item: $openCollection) { route in
+                    CollectionDetailView(route: route)
                 }
                 .alert(
                     pendingDelete?.parent_id == nil ? "Delete this suggestion?" : "Delete this reply?",
@@ -210,6 +223,9 @@ struct BlastDetailView: View {
                     if let item = response.items {
                         attachedChip(item)
                     }
+                    if let list = response.collection {
+                        collectionChip(list)
+                    }
                 }
                 Spacer(minLength: RexSpacing.sm)
 
@@ -285,6 +301,9 @@ struct BlastDetailView: View {
                         if let item = reply.items {
                             attachedChip(item)
                         }
+                        if let list = reply.collection {
+                            collectionChip(list)
+                        }
                     }
                     Spacer(minLength: RexSpacing.sm)
 
@@ -351,6 +370,54 @@ struct BlastDetailView: View {
                 RoundedRectangle(cornerRadius: RexRadius.input, style: .continuous)
                     .stroke(RexColor.border, lineWidth: 1)
             )
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 4)
+    }
+
+    /// Dec 27 — the collection a reply answers with. A sibling of
+    /// attachedChip, drawn as the same card with the same chevron, so a blast
+    /// whose answers are a mix of places and collections still scans as one
+    /// column of answers.
+    ///
+    /// Note this is hitlist_lists, not an item of type "list" — the comment
+    /// above is about the latter, which was always attachable through the Rex
+    /// picker. Those are two different things wearing the same word: one is a
+    /// row in the catalogue, this is one of your own collections.
+    ///
+    /// isMine false whatever the truth: this is someone else's reply far more
+    /// often than not, and a collection opened from here is being read rather
+    /// than edited. Opening your own from your own reply shows it read-only,
+    /// which is the lesser of the two wrongs.
+    private func collectionChip(_ list: RexList) -> some View {
+        Button {
+            openCollection = CollectionRoute(listId: list.id, name: list.name, isMine: false)
+        } label: {
+            HStack(spacing: RexSpacing.sm) {
+                Text(list.emoji ?? "\u{1F4D2}")
+                    .font(.system(size: 13))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(list.name)
+                        .font(RexFont.text(13, weight: .semibold))
+                        .lineLimit(1)
+                    Text("Collection")
+                        .font(RexFont.text(11))
+                        .foregroundStyle(RexColor.mutedForeground)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(RexColor.mutedForeground)
+            }
+            .foregroundStyle(RexColor.foreground)
+            .padding(RexSpacing.sm + 2)
+            .background(RexColor.card)
+            .clipShape(RoundedRectangle(cornerRadius: RexRadius.input, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: RexRadius.input, style: .continuous)
+                    .stroke(RexColor.border, lineWidth: 1)
+            )
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .padding(.top, 4)
@@ -497,6 +564,29 @@ struct BlastDetailView: View {
                 .clipShape(RoundedRectangle(cornerRadius: RexRadius.input, style: .continuous))
             }
 
+            if let attached = attachedCollection {
+                HStack(spacing: RexSpacing.sm) {
+                    Text(attached.emoji ?? "\u{1F4D2}")
+                        .font(.system(size: 13))
+                    Text(attached.name)
+                        .font(RexFont.text(13, weight: .medium))
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    Button {
+                        attachedCollection = nil
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 15))
+                            .foregroundStyle(RexColor.mutedForeground)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, RexSpacing.md)
+                .padding(.vertical, RexSpacing.sm)
+                .background(RexColor.badgeBackground)
+                .clipShape(RoundedRectangle(cornerRadius: RexRadius.input, style: .continuous))
+            }
+
             // The other half of the same report: replyingTo was set and
             // nothing on screen ever said so, so even a tap that worked
             // looked like one that hadn't.
@@ -527,15 +617,37 @@ struct BlastDetailView: View {
             }
 
             HStack(spacing: RexSpacing.sm) {
-            Button {
-                choosingRex = true
-            } label: {
-                Image(systemName: attachedRex == nil ? "plus.circle" : "checkmark.circle.fill")
-                    .font(.system(size: 20))
-                    .foregroundStyle(RexColor.primary)
+            // Dec 27 — a Rex or a collection. A menu rather than a second
+            // button: the composer row is already three controls wide and a
+            // fourth would squeeze the field that people actually type in.
+            // Only offered once the database can hold one — see
+            // blastRepliesTakeCollections.
+            Group {
+                if canAttachCollection {
+                    Menu {
+                        Button {
+                            choosingRex = true
+                        } label: {
+                            Label("A Rex", systemImage: "mappin.and.ellipse")
+                        }
+                        Button {
+                            choosingCollection = true
+                        } label: {
+                            Label("A collection", systemImage: "square.stack")
+                        }
+                    } label: {
+                        attachGlyph
+                    }
+                } else {
+                    Button {
+                        choosingRex = true
+                    } label: {
+                        attachGlyph
+                    }
+                    .buttonStyle(.plain)
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Attach one of your Rex")
+            .accessibilityLabel(canAttachCollection ? "Attach a Rex or a collection" : "Attach one of your Rex")
 
             // Oct 14 — select words, tap Link. See RexLinkableTextEditor for
             // why this is a UITextView and not a TextField.
@@ -574,13 +686,27 @@ struct BlastDetailView: View {
             .clipShape(Circle())
             // An attached Rex is a complete answer on its own — the words are
             // optional once you've pointed at the thing.
-            .disabled(isSending || (draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachedRex == nil))
+            .disabled(isSending || (draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                    && attachedRex == nil && attachedCollection == nil))
             }
         }
         .padding(RexSpacing.page)
         .sheet(isPresented: $choosingRex) {
             AttachRexSheet { picked in attachedRex = picked }
         }
+        .sheet(isPresented: $choosingCollection) {
+            AttachCollectionSheet { picked in attachedCollection = picked }
+        }
+        .task { canAttachCollection = await RexAPI.shared.blastRepliesTakeCollections() }
+    }
+
+    /// The glyph both the menu and the plain button wear, so the composer
+    /// looks the same whichever branch is live.
+    private var attachGlyph: some View {
+        Image(systemName: (attachedRex == nil && attachedCollection == nil)
+              ? "plus.circle" : "checkmark.circle.fill")
+            .font(.system(size: 20))
+            .foregroundStyle(RexColor.primary)
     }
 
     private func load() async {
@@ -596,20 +722,26 @@ struct BlastDetailView: View {
 
     private func send() async {
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty || attachedRex != nil else { return }
+        guard !trimmed.isEmpty || attachedRex != nil || attachedCollection != nil else { return }
         isSending = true
         do {
             try await RexAPI.shared.createRequestComment(
                 requestId: route.requestId,
                 // A reply that's only an attached Rex still needs a body, and
-                // the item's own name is the honest thing to put there.
-                body: trimmed.isEmpty ? (attachedRex?.title ?? trimmed) : trimmed,
+                // the item's own name is the honest thing to put there. Same
+                // for a collection, whose name is usually the better sentence
+                // of the two anyway ("Lisbon, eating").
+                body: trimmed.isEmpty
+                    ? (attachedRex?.title ?? attachedCollection?.name ?? trimmed)
+                    : trimmed,
                 parentId: replyingTo?.id,
-                suggestedItemId: attachedRex?.id
+                suggestedItemId: attachedRex?.id,
+                suggestedListId: attachedCollection?.id
             )
             replyingTo = nil
             draft = ""
             attachedRex = nil
+            attachedCollection = nil
             await load()
         } catch {
             errorMessage = error.localizedDescription

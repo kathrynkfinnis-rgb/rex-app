@@ -537,7 +537,16 @@ struct ListDetailView: View {
             } else {
                 // Oct 1 — headings and bullets that were already in the text
                 // now survive to the screen. See RexNotesText.
-                RexNotesText(text: longNote)
+                // Dec 27 — a friend tagged in the note is now reachable
+                // from it. authorRoute is the same destination the card's
+                // own author tap uses, so a mention and a byline land in
+                // the same place.
+                RexNotesText(text: longNote) { username in
+                    Task {
+                        guard let id = await RexAPI.shared.profileId(forUsername: username) else { return }
+                        authorRoute = UserProfileRoute(userId: id, name: username)
+                    }
+                }
             }
         }
         .padding(RexSpacing.cardPadding)

@@ -16,6 +16,11 @@ struct RexMapView: View {
     var focusRequest: MapFocusRequest? = nil
 
     @State private var places: [MapPlace] = []
+    /// Dec 27 - anonymised pins from friends of friends. Kept apart from
+    /// `places` for the same reason the want-to-try pins are: nothing
+    /// downstream should be able to mistake one for the other.
+    @State private var friendOfFriendPlaces: [AnonymousMapPlace] = []
+    @State private var selectedAnonymousPlace: AnonymousMapPlace?
     @State private var isLoading = true
     @State private var errorMessage: String?
     /// Sept 9 — the map's three sheets as one value. Stacking `.sheet`
@@ -41,10 +46,16 @@ struct RexMapView: View {
         /// was always the one losing. Editing takes priority here, because
         /// you asked for it from the sheet it replaces.
         case edit(FeedRecommendation)
+        /// Dec 27 - a place a friend of a friend Rex'd. Its own case rather
+        /// than a `.place` with the names stripped, because the two carry
+        /// different types: there is no person in an AnonymousMapPlace to
+        /// strip, which is the point.
+        case anonymous(AnonymousMapPlace)
 
-        init?(place: MapPlace?, tripSearch: Bool, placeSearch: Bool, hit: RexSearchHit?, stacked: [MapPlace], editing: FeedRecommendation?) {
+        init?(place: MapPlace?, tripSearch: Bool, placeSearch: Bool, hit: RexSearchHit?, stacked: [MapPlace], editing: FeedRecommendation?, anonymous: AnonymousMapPlace?) {
             if let editing { self = .edit(editing) }
             else if let place { self = .place(place) }
+            else if let anonymous { self = .anonymous(anonymous) }
             else if !stacked.isEmpty { self = .pickOne(stacked) }
             else if placeSearch { self = .placeSearch }
             else if tripSearch { self = .tripSearch }
@@ -60,6 +71,7 @@ struct RexMapView: View {
             case .newRex(let hit): return "newRex-\(hit.id)"
             case .pickOne(let places): return "pickOne-" + places.map(\.id).joined(separator: "-")
             case .edit(let rec): return "edit-\(rec.id)"
+            case .anonymous(let place): return "anonymous-\(place.id)"
             }
         }
     }
@@ -356,6 +368,12 @@ struct RexMapView: View {
                     focusRequest: ownFocus ?? focusRequest,
                     onSelect: { selectedPlace = $0 },
                     onSelectMany: { stackedPlaces = $0 },
+                    // Dec 27 - hidden under the same two filters as the
+                    // unvisited branches below. Someone narrowing to one
+                    // trip, or to their own want-to-try list, is asking a
+                    // specific question that an anonymous pin cannot answer.
+                    friendOfFriendPlaces: wantsOnly || tripFilter != nil ? [] : friendOfFriendPlaces,
+                    onSelectAnonymous: { selectedAnonymousPlace = $0 },
                     onLongPress: { coordinate in Task { await resolveLongPress(coordinate) } },
                     highlightGenre: subFilter,
                     onRegionChange: { visibleRegion = $0 },
@@ -418,10 +436,11 @@ struct RexMapView: View {
         // "Follow a trip" and long-press-to-add-a-place were both losing to
         // the place sheet above them.
         .sheet(item: Binding(
-            get: { MapSheet(place: selectedPlace, tripSearch: showingTripSearch, placeSearch: showingPlaceSearch, hit: pendingPlaceHit, stacked: stackedPlaces, editing: editingRec) },
+            get: { MapSheet(place: selectedPlace, tripSearch: showingTripSearch, placeSearch: showingPlaceSearch, hit: pendingPlaceHit, stacked: stackedPlaces, editing: editingRec, anonymous: selectedAnonymousPlace) },
             set: { next in
                 if next == nil {
                     selectedPlace = nil
+                    selectedAnonymousPlace = nil
                     stackedPlaces = []
                     placeSheetDetent = .fraction(0.5)
                     showingTripSearch = false
@@ -432,6 +451,9 @@ struct RexMapView: View {
             }
         )) { sheet in
             switch sheet {
+            case .anonymous(let place):
+                AnonymousPlaceSheet(place: place)
+                    .presentationDetents([.fraction(0.4)])
             case .pickOne(let places):
                 // Oct 14 — "these pins are not separating." They are at the
                 // same address, so they never will. Naming them is the answer
@@ -1020,6 +1042,10 @@ struct RexMapView: View {
             // fetchFeed's wants/blasts merge). Best-effort: a failure here
             // shouldn't blank the map that already loaded fine.
             let wantPlaces = (try? await RexAPI.shared.fetchMapWants()) ?? []
+            // try? deliberately: until migration 20261227150000 is run the
+            // RPC does not exist, and the map should lose the anonymous
+            // pins rather than fail to draw at all.
+            friendOfFriendPlaces = (try? await RexAPI.shared.fetchFriendOfFriendMapPlaces()) ?? []
             var merged: [String: MapPlace] = [:]
             for place in recPlaces { merged[place.id] = place }
             for want in wantPlaces {

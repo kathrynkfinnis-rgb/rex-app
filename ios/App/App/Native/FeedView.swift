@@ -201,6 +201,8 @@ struct FeedView: View {
     @State private var expandedBursts: Set<String> = []
     /// How many people have Rex'd each item, and what's already on your list.
     @State private var rexCounts: [String: Int] = [:]
+    /// Dec 27 - the faces behind those counts, keyed the same way.
+    @State private var rexerFaces: [String: [RexProfileDetail]] = [:]
     /// Oct 7 — who wants to try each item, for the faces on a want card.
     @State private var wanters: [String: [RexProfileDetail]] = [:]
     /// Oct 12 — collections matching the search box, and who owns them.
@@ -1710,6 +1712,12 @@ struct FeedView: View {
             if let newCounts = try? await RexAPI.shared.fetchRexCounts(itemIds: itemIds) {
                 for (id, count) in newCounts { rexCounts[id] = count }
             }
+            // Merged rather than replaced, for the same reason the counts
+            // above are: a filtered page must not drop what the unfiltered
+            // feed already has on screen.
+            if let newFaces = try? await RexAPI.shared.fetchRexerFaces(itemIds: itemIds) {
+                for (id, people) in newFaces { rexerFaces[id] = people }
+            }
             isLoadingFiltered = false
         }
     }
@@ -1885,6 +1893,7 @@ struct FeedView: View {
             rexCount: rexCounts[rec.item_id] ?? 0,
             isOnMyList: myWantItemIds.contains(rec.item_id),
             wanters: wanters[rec.item_id] ?? [],
+            rexerFaces: rexerFaces[rec.item_id] ?? [],
             onAuthorTap: { userId, name in
                 path.append(UserProfileRoute(userId: userId, name: name))
             },
@@ -2279,10 +2288,23 @@ struct StackedFeedCard<Content: View>: View {
                     // broken. It keeps wrapping now that a back button exists
                     // beside it, because at the end of a short stack another
                     // lap is still a more useful offer than a dead control.
+                    // Dec 27 — "should be on one line" (Kathryn, build 121),
+                    // circled round this capsule: "Next review" was breaking
+                    // after "Next".
+                    //
+                    // Nothing stopped it wrapping, and it only ever had to
+                    // once the back button existed to squeeze it — which is
+                    // why the screenshot is of the fifth of eleven reviews and
+                    // not the first, where the strip is one button wide and it
+                    // fits. Held on one line at its natural width; the
+                    // sentence to the left already yields, with lineLimit(1)
+                    // and a scale factor of its own.
                     Text(seeAll
                          ? "See all \(recs.count)"
                          : (atEnd ? "Back to first" : "Next review"))
                         .font(RexFont.text(12, weight: .bold))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                     Image(systemName: seeAll
                           ? "arrow.up.right"
                           : (atEnd ? "arrow.counterclockwise" : "chevron.right"))

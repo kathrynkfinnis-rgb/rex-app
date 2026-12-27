@@ -16,6 +16,9 @@ struct SettingsView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var confirmingLogOut = false
+    /// Dec 27 - true to match the column default, so a failed read cannot
+    /// present the setting as off and then save it that way.
+    @State private var shareToFoF = true
     /// Oct 18 — the way into the Rex admin screen. Settings rather than a
     /// fourth toolbar icon on the profile: three is already a row, and this
     /// is something two people ever tap.
@@ -55,6 +58,28 @@ struct SettingsView: View {
                 NavigationLink(value: PrivacyRoute()) {
                     row("hand.raised", "Your data & privacy", "Download your data, delete your account, our policies")
                 }
+
+                // Dec 27 - here rather than behind the sub-page above, and
+                // deliberately. This setting is the only control over an
+                // audience that got wider when friend-of-friend pins
+                // shipped, so it has to be somewhere people actually come
+                // across it. A switch nobody finds is not a choice.
+                Toggle(isOn: Binding(
+                    get: { shareToFoF },
+                    set: { next in
+                        shareToFoF = next
+                        Task { try? await RexAPI.shared.setShareToFriendsOfFriends(next) }
+                    }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Show my places to friends of friends")
+                            .font(RexFont.text(15))
+                        Text("As a pin with your name and notes removed \u{2014} they see the place and the rating, not who.")
+                            .font(RexFont.text(12))
+                            .foregroundStyle(RexColor.mutedForeground)
+                    }
+                }
+                .task { shareToFoF = await RexAPI.shared.fetchShareToFriendsOfFriends() }
             }
             if onSignedOut != nil {
                 Section {

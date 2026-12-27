@@ -401,8 +401,15 @@ struct AddRexView: View {
     @State private var dishes: Set<String> = []
 
     /// The place shapes where a type of food is worth asking about.
+    ///
+    /// Dec 27 — "the bar that says Japanese etc should only come up if you
+    /// click restaurant" (Phoebe, build 121), with a screenshot of this form:
+    /// Accommodation and Bar were ticked, and "Type of food" was offering
+    /// Japanese, Mexican, Thai underneath. A cuisine divides restaurants. On
+    /// a rooftop bar it is a row nobody fills in, which is the same reason
+    /// the Nov 22 note below gives for dropping the dish row.
     private var servesFood: Bool {
-        !subcategories.isDisjoint(with: ["Restaurant", "Pub", "Bar", "Café", "Bakery"])
+        subcategories.contains("Restaurant")
     }
 
     /// The shape and the cuisine, as the one comma-separated string items.genre

@@ -181,6 +181,15 @@ struct SuggestedFriend: Codable, Identifiable {
     let display_name: String?
     let avatar_url: String?
     let mutual_count: Int
+    /// Dec 27 — "see who your mutual friends are". Names, not ids: the view
+    /// shows them and nothing navigates to one, so resolving profiles a second
+    /// time would be a round trip for nothing. Ordered by display name.
+    ///
+    /// Optional on purpose. Migration 20261227130000 adds it to
+    /// suggested_friends_for_me, and a build running before that migration gets
+    /// rows without the key — a non-optional would fail to decode the whole
+    /// array and take the suggested section down with it.
+    var mutual_names: [String]? = nil
 }
 
 struct WantRow: Codable, Identifiable {
@@ -419,6 +428,44 @@ struct MapRecStub: Codable {
 /// One pin per place — matches the decided map behavior (consolidated, not per-person).
 /// `recommendations` is only ever non-empty (PostgREST's `!inner` join guarantees that),
 /// so a place whose only Rex got deleted never lingers as an orphan pin.
+/// Dec 27 - a place Rex'd by a friend of a friend, with nobody attached.
+///
+/// A separate type from MapPlace rather than MapPlace with an empty
+/// `recommendations` array, and deliberately: MapPlace carries the people
+/// who have been, and the whole point here is that there is nobody to
+/// carry. A type with no field for a name cannot grow a leak later.
+struct AnonymousMapPlace: Codable, Identifiable {
+    let item_id: String
+    let title: String
+    let subtitle: String?
+    let type: String
+    let genre: String?
+    let address: String?
+    let lat: Double?
+    let lng: Double?
+    let image_url: String?
+    let chain_key: String?
+    let avg_rating: Double?
+    let rexer_count: Int
+
+    var id: String { item_id }
+
+    /// What the pin says instead of a name. A count, never a who - and
+    /// phrased so one person does not become "1 person", which reads like
+    /// a redaction and invites guessing who.
+    var rexerCountSummary: String {
+        rexer_count <= 1
+            ? "Rex'd by a friend of a friend"
+            : "Rex'd by \(rexer_count) friends of friends"
+    }
+
+    /// The averaged rating, to one place, or nil where there is none.
+    var ratingText: String? {
+        guard let avg_rating else { return nil }
+        return String(format: "%.1f", avg_rating)
+    }
+}
+
 struct MapPlace: Codable, Identifiable {
     let id: String
     let title: String
@@ -584,6 +631,13 @@ struct RequestComment: Codable, Identifiable {
     /// attaches the actual Rex is the thing the blast was asking for.
     var suggested_item_id: String?
     var items: RexItem?
+    /// Dec 27 — "please enable adding collections as a response to a blast".
+    /// The sibling of suggested_item_id: a reply can answer with a whole
+    /// collection instead of a single Rex, which is the right shape of answer
+    /// to "where should we eat in Lisbon?". Nil on every reply until migration
+    /// 20261227100000 has been run.
+    var suggested_list_id: String?
+    var collection: RexList?
     /// Filled in after fetch, the same way notifications fill in their actor.
     var likeCount: Int = 0
     var likedByMe: Bool = false
@@ -857,6 +911,22 @@ struct MyRexHit: Identifiable {
 /// contacts. `connection` is your own relationship to them, worked out by
 /// the database in the same query: "none", "requested" (you asked them),
 /// "requested_you" (they asked you), "friend", or "you".
+/// Dec 27 - a collection somebody sent you, with who sent it and anything
+/// they said. The list itself is a pointer to theirs, so it changes under
+/// you as they edit it; this wrapper is only the delivery.
+struct RexSentList: Identifiable {
+    let id: String
+    let list: RexList
+    let note: String?
+    let createdAt: String?
+    let seenAt: String?
+    let senderId: String
+    let senderName: String
+    let senderAvatarURL: String?
+
+    var isUnseen: Bool { seenAt == nil }
+}
+
 struct FoundPerson: Codable, Identifiable, Hashable {
     let id: String
     let username: String
