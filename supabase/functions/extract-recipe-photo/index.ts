@@ -38,6 +38,8 @@ const TRANSCRIBE_TOOL = {
 
 const PROMPT = `You transcribe recipes from photos - cookbook pages, handwritten cards, screenshots of a recipe site or app, whatever's in the image.
 
+You may be given more than one photo. When you are, they are consecutive pages of ONE recipe - typically a cookbook spread with the ingredients on the first page and the method on the second. Transcribe them as a single recipe in the order given. Where something appears on both pages, such as a running title, write it once.
+
 Read the photo and transcribe the recipe faithfully: the title if one is visible, then the ingredients list, then the method/steps, in that order. Keep quantities exactly as written. If the photo isn't a recipe, or nothing is legible, return an empty text field rather than guessing.`;
 
 
@@ -65,6 +67,9 @@ function callerRole(req: Request): string | null {
 }
 
 // Oct 16 — the ceilings. Base64 is about 4/3 of the bytes it encodes, so
+/// A cookbook spread is two pages. More than that is a different recipe.
+const MAX_PAGES = 2;
+
 // 8 MB of base64 is roughly a 6 MB photograph.
 const DAILY_PHOTO_LIMIT = 30;
 const MAX_IMAGE_BASE64 = 8 * 1024 * 1024;
@@ -96,22 +101,51 @@ Deno.serve(async (req: Request) => {
     return overBudget("That's a lot of recipe photos for one day. Try again tomorrow.");
   }
 
-  let body: { imageBase64?: string; mediaType?: string };
+  let body: {
+    imageBase64?: string;
+    mediaType?: string;
+    // Dec 27 - "lots of recipes are on two pages so might be ideal to be
+    // able to upload two photos" (Kathryn). A cookbook spread is the
+    // ordinary case: ingredients on the left page, method on the right.
+    // Photographed one at a time they became two half-recipes, and the
+    // half with the method had no ingredients to cook from.
+    //
+    // imageBase64 is still read, and still first, because a build already
+    // on a phone sends only that and will go on sending only that for as
+    // long as it is installed.
+    images?: Array<{ base64?: string; mediaType?: string }>;
+  };
   try {
     body = await req.json();
   } catch {
     return new Response(JSON.stringify({ error: "Invalid JSON body" }), { status: 400 });
   }
 
-  const imageBase64 = body.imageBase64 ?? "";
-  const mediaType = body.mediaType ?? "image/jpeg";
-  if (!imageBase64) {
-    return new Response(JSON.stringify({ error: "imageBase64 is required" }), { status: 400 });
+  const pages = (body.imageBase64
+    ? [{ base64: body.imageBase64, mediaType: body.mediaType }]
+    : (body.images ?? []))
+    .map((p) => ({ base64: p.base64 ?? "", mediaType: p.mediaType || "image/jpeg" }))
+    .filter((p) => p.base64 !== "");
+
+  if (pages.length === 0) {
+    return new Response(
+      JSON.stringify({ error: "imageBase64 or images is required" }),
+      { status: 400, headers: { "Content-Type": "application/json" } },
+    );
+  }
+  // Two is the spread. Three is a different recipe, or the same one sent
+  // twice, and either way the budget below counts this as one call however
+  // many pictures arrive - so the count is capped here rather than trusted.
+  if (pages.length > MAX_PAGES) {
+    return new Response(
+      JSON.stringify({ error: `Up to ${MAX_PAGES} photos of one recipe.` }),
+      { status: 400, headers: { "Content-Type": "application/json" } },
+    );
   }
   // There was no size cap at all, so an arbitrarily large base64 blob went
   // straight to the model. A photograph of a recipe page is comfortably under
   // this; anything larger is a mistake or an attempt.
-  if (imageBase64.length > MAX_IMAGE_BASE64) {
+  if (pages.some((p) => p.base64.length > MAX_IMAGE_BASE64)) {
     return new Response(
       JSON.stringify({ error: "That image is too large. Try a smaller photo." }),
       { status: 413, headers: { "Content-Type": "application/json" } },
@@ -138,8 +172,22 @@ Deno.serve(async (req: Request) => {
         {
           role: "user",
           content: [
-            { type: "image", source: { type: "base64", media_type: mediaType, data: imageBase64 } },
-            { type: "text", text: "Transcribe this recipe." },
+            // Each page labelled before its picture. Unlabelled, two
+            // images of a spread read as two recipes, and the model
+            // transcribed the left page twice as often as it joined them.
+            ...pages.flatMap((p, i) => ([
+              {
+                type: "text",
+                text: pages.length > 1 ? `Page ${i + 1} of ${pages.length}:` : "",
+              },
+              { type: "image", source: { type: "base64", media_type: p.mediaType, data: p.base64 } },
+            ])).filter((b) => b.type !== "text" || b.text !== ""),
+            {
+              type: "text",
+              text: pages.length > 1
+                ? `These ${pages.length} photos are consecutive pages of ONE recipe. Transcribe them as a single recipe, in page order. Do not repeat anything that appears on both pages, and do not return two recipes.`
+                : "Transcribe this recipe.",
+            },
           ],
         },
       ],

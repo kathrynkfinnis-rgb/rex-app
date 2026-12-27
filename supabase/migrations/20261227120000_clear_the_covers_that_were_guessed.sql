@@ -1,0 +1,79 @@
+-- Pictures that were guessed.  NOT a migration: every statement is
+-- commented out and the file ends in a no-op, so applying it changes
+-- nothing.  It is the procedure and its working, kept with the code.
+--
+-- Dec 27.  Three wrong theories before the right two, each killed by real
+-- output from the table rather than by argument.
+--
+-- Theory 1, one-word titles.  The SELECT returned 1984, Americanah,
+-- Beloved, Circe, Dune, Educated, Hamnet, Middlemarch, Pachinko, Piranesi,
+-- Sapiens, Stoner and eighty more, nearly all wearing the right cover.  It
+-- would have destroyed about ninety correct rows.
+--
+-- Theory 2, one image under several titles.  Finds six genuinely wrong
+-- rows (below), but most of its hits are correct by design: the rex://icon
+-- placeholders are shared on purpose, and one place or book stored under
+-- two name forms shares a photo correctly (Trinity College / Trinity
+-- College Dublin, Mistborn / Mistborn: The Final Empire).
+--
+-- Theory 3, one category's artwork landing on another.  Wrong: the shape
+-- check came back almost clean.  Books are 311 Open Library + 65 Google
+-- Books, films and TV 100% TMDB, podcasts 100% iTunes, and events carry no
+-- media-host image at all.  Three stray rows in the whole table.
+--
+-- What is actually wrong, found by asking which hosts feed which type:
+--
+--   A. Two covers on six book rows, from the old loose matcher:
+--        15199344  Babel | Land | Water                    (4 rows)
+--        6426475   Before I Go to Sleep | The Forever War  (2 rows)
+--      15199344 is the SuperSummary guide to Rifles for Watie, which is
+--      the picture circled in Phoebe's 26 Nov report under "Land".
+--      R. F. Kuang's Babel is 12468631 and is right.
+--
+--   B. 105 Wikimedia pictures on 184 Stuff rows -- 57% of the category.
+--      Not a bug in the lookup: it is what an encyclopaedia search IS.
+--      A toddler's "Water Table" got the H2O molecule diagram; "Puffy
+--      Pens" got a Notorious B.I.G. record; "GUI GUI slime" got a
+--      basketball player.  RexSearch.wikipedia no longer takes the
+--      thumbnail (same date), so nothing new is written this way; this
+--      clears what is already there.  "It's better to have no image than
+--      the wrong one" (Kathryn).
+--
+-- Not covered by either, and still open: a wrong cover that appears only
+-- once, such as Red Rising (whole series) wearing a Hamlet first quarto
+-- (Kathryn, 29 Nov).  Nothing in the data distinguishes it from a correct
+-- cover -- there is no provenance column saying where image_url came from.
+-- Adding one is the only way to find these in bulk.
+
+-- 1. Back up both populations.  The row count it reports is the count
+--    about to be cleared: expect roughly 111.
+--
+-- create table public.items_image_url_backup_20261227 as
+-- select id, type, title, image_url from public.items
+-- where image_url in (
+--        'https://covers.openlibrary.org/b/id/15199344-M.jpg',
+--        'https://covers.openlibrary.org/b/id/6426475-M.jpg'
+--      )
+--    or image_url like '%wikimedia.org%'
+--    or image_url like '%wikipedia.org%';
+
+-- 2. Clear them.
+--
+-- update public.items set image_url = null
+-- where id in (select id from public.items_image_url_backup_20261227);
+
+-- 3. Undo.
+--
+-- update public.items i set image_url = b.image_url
+-- from public.items_image_url_backup_20261227 b where b.id = i.id;
+
+-- 4. To look again later, which hosts feed which type:
+--
+-- select type, split_part(split_part(image_url, '://', 2), '/', 1) as host,
+--        count(*) as rows
+-- from public.items
+-- where image_url is not null and image_url <> ''
+--   and image_url not like 'rex://icon/%'
+-- group by type, host order by type, rows desc;
+
+select 1 where false;

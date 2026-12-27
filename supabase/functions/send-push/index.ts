@@ -74,6 +74,14 @@ const PREF_COLUMN: Record<string, string> = {
   // off does not want a weekly count of them either, and a second switch
   // for the same subject is a switch nobody finds.
   friend_requests_waiting: "friend_request",
+  // Dec 27 — a collection sent to one person. Registered here before it
+  // was ever sent, because of the Oct 19 note above: a type this map has
+  // not been taught skips the preference block and pushes to people who
+  // turned push off. It rides its own key rather than borrowing one — a
+  // thing addressed to you personally is not the same event as a friend
+  // posting, and notif_pref_enabled returns true for a key with no column,
+  // so this works before any switch exists for it.
+  list_shared: "list_shared",
 };
 
 function notifCopy(type: string, actorName: string, data: Record<string, unknown>): string {
@@ -102,6 +110,16 @@ function notifCopy(type: string, actorName: string, data: Record<string, unknown
         : `${actorName} wants to try something with you`;
     case "mention": return `${actorName} tagged you in a comment`;
     case "rec_saved": return `${actorName} saved your Rex`;
+    case "list_shared": {
+      const title = typeof data?.title === "string" && data.title ? data.title : "a collection";
+      const preview = typeof data?.preview === "string" ? data.preview.trim() : "";
+      // Their note if they wrote one, because "Phoebe sent you Lisbon —
+      // the pastel de nata place is the third one" says more than the
+      // title twice over.
+      return preview
+        ? `${actorName} sent you ${title}: "${preview}"`
+        : `${actorName} sent you ${title}`;
+    }
     case "friend_new_rec": return `${actorName} Rex'd ${data?.title || "something new"}`;
     // Nov 9 — ticket_reminder has been inserting rows since 12 October with
     // no case here, so every ticket alert that reached a phone said "New
