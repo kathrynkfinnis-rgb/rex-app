@@ -63,6 +63,14 @@ grant execute on function public.mutual_friends_with(uuid) to authenticated;
 
 -- The same body as 20260815151101 with mutual_names added. Rewritten whole
 -- rather than wrapped, so there is one definition of this to read.
+-- Dropped first, not replaced. This adds mutual_names to the returned
+-- row, and Postgres refuses to change an existing function's OUT row
+-- type through CREATE OR REPLACE: "cannot change return type of
+-- existing function" (42P13), which is how this failed on the first
+-- run against production. The revoke and grant at the end of this file
+-- put the permissions back, so the drop costs nothing.
+drop function if exists public.suggested_friends_for_me(integer);
+
 create or replace function public.suggested_friends_for_me(_limit integer default 20)
 returns table(id uuid, username text, display_name text, avatar_url text,
               mutual_count bigint, mutual_names text[])
