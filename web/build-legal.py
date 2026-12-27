@@ -9,6 +9,14 @@ the policy, and commit the result:
 
     python3 web/build-legal.py
 """
+# Dec 27 - the template had drifted from the pages it generates, and
+# running the script was silently undoing the difference. It wrote "REX"
+# where every committed page said "Rex", and "Three Lines Studio Ltd"
+# where they said "Three Lines Studios Ltd" - the company's name, missing
+# a letter, in a privacy policy. The body text these pages are built from
+# says "Rex" and "Three Lines Studios Ltd", so the template was simply
+# wrong. Fixed here rather than in the output, or the next rebuild undoes
+# it again.
 import html
 import pathlib
 import re
@@ -64,19 +72,19 @@ PAGE = """<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>REX — {title}</title>
+<title>Rex — {title}</title>
 <meta name="description" content="{desc}">
-<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=switzer@400,500,600,700&f[]=sentient@400,500,700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@800;900&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap">
 <link rel="stylesheet" href="/styles.css">
 <link rel="icon" href="/favicon.png">
 <link rel="apple-touch-icon" href="/icon-180.png">
-<meta property="og:site_name" content="REX">
-<meta property="og:title" content="REX — {title}">
+<meta property="og:site_name" content="Rex">
+<meta property="og:title" content="Rex — {title}">
 <meta property="og:description" content="{desc}">
 </head>
 <body>
 <header class="site"><div class="wrap">
-  <a class="brand" href="/"><img class="mark" src="/dinologo.png" alt=""><img class="word" src="/wordmark.png" alt="REX"></a>
+  <a class="brand" href="/"><img class="mark" src="/dinologo.png" alt=""><img class="word" src="/wordmark.png" alt="Rex"></a>
   <nav class="site">
     <a href="/privacy.html">Privacy</a>
     <a href="/terms.html">Terms</a>
@@ -88,7 +96,7 @@ PAGE = """<!doctype html>
 {body}
 </div></main>
 <footer class="site"><div class="wrap">
-  <p>REX is made by Three Lines Studio Ltd.<br>
+  <p>Rex is made by Three Lines Studios Ltd.<br>
   Questions about this? <a href="mailto:support@find-rex.com">support@find-rex.com</a></p>
   <p><a href="/privacy.html">Privacy Policy</a> &middot; <a href="/terms.html">Terms of Service</a> &middot; <a href="/support.html">Support</a></p>
 </div></footer>
@@ -97,8 +105,8 @@ PAGE = """<!doctype html>
 """
 
 for name, title, desc, out_name in [
-    ("privacyBody", "Privacy Policy", "What REX collects, why, who processes it, and your rights.", "privacy.html"),
-    ("termsBody", "Terms of Service", "The agreement for using REX.", "terms.html"),
+    ("privacyBody", "Privacy Policy", "What Rex collects, why, who processes it, and your rights.", "privacy.html"),
+    ("termsBody", "Terms of Service", "The agreement for using Rex.", "terms.html"),
 ]:
     (OUT / out_name).write_text(PAGE.format(title=title, desc=desc, body=render(body(name))))
     print("wrote", out_name)

@@ -1,14 +1,26 @@
 /* Rex web presence — the app's own palette and faces, nothing more.
    Sept 17: built to take find-rex.com off Lovable. */
+/* Dec 27 - the same tokens and the same two faces as the landing page.
+   privacy, terms and support were still on Switzer and Sentient from the
+   old design and read as a different product; the share pages below use
+   this sheet too, so they came along.
+
+   The names are kept rather than renamed to the landing page's, because
+   every rule below and the share-page markup use them. Only the values
+   move, with --green and --bg added as the landing page spells them. */
 :root {
-  --forest: #173626;
+  --forest: #1E3B2C;
   --forest-soft: #2b4d3a;
-  --paper: #f8f8f5;
+  --paper: #F8F8F5;
   --card: #ffffff;
-  --ink: #1a1c19;
-  --muted: #6b7166;
-  --line: #e2e5de;
+  --ink: #1B1F1C;
+  --muted: #5A605B;
+  --line: #E2E4DE;
   --gold: #c9a227;
+  --sage: #E8EFE3;
+  /* Aliases, so markup copied from the landing page works unchanged. */
+  --green: var(--forest);
+  --bg: var(--paper);
 }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -16,11 +28,13 @@ body {
   margin: 0;
   background: var(--paper);
   color: var(--ink);
-  font-family: "Switzer", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   font-size: 17px;
   line-height: 1.6;
 }
-h1, h2, h3 { font-family: "Sentient", Georgia, "Times New Roman", serif; font-weight: 600; line-height: 1.15; }
+/* Archivo at 900, as the landing page sets it. The old serif at 600 was
+   the single loudest difference between the two halves of the site. */
+h1, h2, h3 { font-family: 'Archivo', 'Archivo Black', system-ui, sans-serif; font-weight: 900; line-height: 1.15; color: var(--forest); letter-spacing: -0.01em; }
 h1 { font-size: clamp(2rem, 5vw, 3.1rem); margin: 0 0 .6rem; letter-spacing: -0.01em; }
 h2 { font-size: 1.45rem; margin: 2.4rem 0 .6rem; }
 h3 { font-size: 1.1rem; margin: 1.6rem 0 .4rem; }
@@ -33,7 +47,7 @@ header.site {
   position: sticky; top: 0; z-index: 5;
 }
 header.site .wrap { display: flex; align-items: center; gap: .75rem; }
-.brand { font-family: "Sentient", Georgia, serif; font-weight: 700; font-size: 1.3rem; color: var(--forest); text-decoration: none; letter-spacing: .02em; }
+.brand { font-family: 'Archivo', 'Archivo Black', system-ui, sans-serif; font-weight: 900; font-size: 1.3rem; color: var(--forest); text-decoration: none; letter-spacing: .02em; }
 /* The logo lockup — the crowned dino beside the wordmark. Same two marks
    as the app icon and the splash, so the site reads as the same thing. */
 .brand { display: inline-flex; align-items: center; gap: .55rem; }
